@@ -21,13 +21,17 @@ let objetivos=store.get('objetivos',{}); // matchId -> [{rotulo,alvo,escopo}]
 let recolhidos=store.get('recolhidos',{});
 let avisos=store.get('avisos',false);
 let cacheCliente={}; let ultimaAtualizacao=Date.now();
-setInterval(()=>{const el=$('#atualizado');if(el)el.textContent='atualizado há '+Math.max(0,Math.round((Date.now()-ultimaAtualizacao)/1000))+'s';},1000);
+function relogioAtualizado(){const el=$('#atualizado');if(!el)return;
+  const s=Math.max(0,Math.round((Date.now()-ultimaAtualizacao)/1000));
+  el.textContent='atualizado há '+(s<60?s+'s':Math.round(s/60)+'min');}
+setInterval(relogioAtualizado,1000);
 
 function hoje(){const d=new Date();return d.toLocaleDateString('en-CA',{timeZone:'America/Boa_Vista'});}
 function salvar(){store.set('estado',{sport:S.sport,aba:S.aba,date:S.date,filtro:S.filtro,view:S.view,
   match:S.match,matchTab:S.matchTab,club:S.club,clubTab:S.clubTab,seasonOffset:S.seasonOffset,busca:S.busca,
   scroll:window.scrollY});}
-function api(path){return fetch(path).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();});}
+function api(path,timeoutMs){return fetch(path,timeoutMs?{signal:AbortSignal.timeout(timeoutMs)}:undefined)
+  .then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();});}
 function hora(iso){return new Date(iso).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',timeZone:'America/Boa_Vista'});}
 function diaLabel(iso){const d=new Date(iso+'T12:00:00');const h=hoje();
   if(iso===h)return'Jogos de hoje';const ontem=new Date(Date.now()-864e5).toLocaleDateString('en-CA',{timeZone:'America/Boa_Vista'});
@@ -71,9 +75,11 @@ function renderTopo(){
   document.querySelectorAll('#abas button').forEach(b=>b.classList.toggle('ativo',S.aba===b.dataset.aba&&S.view==='lista'));
   $('#btn-sino').textContent=avisos?'🔔':'🔕';
   $('#btn-premium').classList.toggle('ativo',premium);
+  const estreito=window.innerWidth<=560; // rótulo curto pra o topo não estourar
   $('#btn-premium').textContent=!contaAtual?'👑 Premium'
-    :contaAtual.plano==='teste'?'👑 Premium · '+contaAtual.diasRestantes+'d grátis'
-    :contaAtual.plano==='premium'?'👑 Premium ativo':'👑 Premium R$ 5,99';
+    :contaAtual.plano==='teste'?'👑 Premium · '+contaAtual.diasRestantes+'d'+(estreito?'':' grátis')
+    :contaAtual.plano==='premium'?'👑 Premium'+(estreito?'':' ativo')
+    :'👑 Premium'+(estreito?'':' R$ 5,99');
   const bc=$('#btn-conta');
   if(bc)bc.textContent=contaAtual?'👤 '+(contaAtual.nome?contaAtual.nome.split(' ')[0]:'Conta'):'👤 Entrar';
 }
@@ -484,10 +490,21 @@ function desenharPartida(){
   if(S.matchTab==='aovivo')c.innerHTML=htmlAoVivo(d)+bloco('destaques','Destaques da partida',htmlDestaques(d))+htmlStats(d);
   else if(S.matchTab==='escalacao')c.innerHTML=htmlEscalacao(d)+htmlDesfalques(d);
   else if(S.matchTab==='noticias')c.innerHTML=htmlNoticias(d.news,m);
-  else if(S.matchTab==='confronto'){c.innerHTML=carregando();
-    htmlConfronto(d).then(h=>{if(S.view==='partida'&&S.matchTab==='confronto'){c.innerHTML=h;ligarJogadores(c,d);}});}
-  else if(S.matchTab==='analise'){c.innerHTML=carregando();
-    htmlAnalise(d).then(h=>{if(S.view==='partida'&&S.matchTab==='analise')c.innerHTML=h;});}
+  else if(S.matchTab==='confronto'||S.matchTab==='analise'){
+    /* Jogo ao vivo redesenha a cada segundo: sem cache a aba voltava pro
+       "Carregando" sem parar. Mostra o último HTML na hora e atualiza
+       por trás (placar muda = projeção recalcula). */
+    const chave=S.matchTab+':'+m.id+':'+m.home.score+'x'+m.away.score+':'+premium;
+    cacheCliente.abaHtml=cacheCliente.abaHtml||{};
+    c.innerHTML=cacheCliente.abaHtml[chave]||carregando();
+    const gerar=S.matchTab==='analise'?htmlAnalise(d):htmlConfronto(d);
+    gerar.then(h=>{cacheCliente.abaHtml[chave]=h;
+      const el=$('#partida-conteudo');
+      if(S.view==='partida'&&el&&el.innerHTML!==h){el.innerHTML=h;ligarJogadores(el,d);}})
+      .catch(()=>{const el=$('#partida-conteudo');
+        if(S.view==='partida'&&el&&!cacheCliente.abaHtml[chave])
+          el.innerHTML=bloco('analise-basica',S.matchTab==='analise'?'Análise do confronto':'Confrontos diretos',
+            '<div class="vazio">'+(S.matchTab==='analise'?'Projeção indisponível neste jogo agora.':'Sem confronto direto recente.')+'</div>');});}
   ligarLances(c);ligarJogadores(c,d);
   buscarTransmissao(d);
   if(y&&Math.abs(window.scrollY-y)>2)window.scrollTo(0,y);
@@ -517,9 +534,11 @@ function htmlDesfalques(d){
 }
 async function recentesDosDois(d){
   const m=d.match;
+  /* Teto no cliente também: 9s e a análise monta com o que tiver
+     (amostra vazia é puxada pra média do esporte) — nunca carregando eterno. */
   const [rh,ra]=await Promise.all([
-    api(`/api/recent?sport=${m.sport}&league=${m.league}&team=${m.home.id}&name=${encodeURIComponent(m.home.name)}`).then(x=>x.recent).catch(()=>[]),
-    api(`/api/recent?sport=${m.sport}&league=${m.league}&team=${m.away.id}&name=${encodeURIComponent(m.away.name)}`).then(x=>x.recent).catch(()=>[])]);
+    api(`/api/recent?sport=${m.sport}&league=${m.league}&team=${m.home.id}&name=${encodeURIComponent(m.home.name)}`,9000).then(x=>x.recent).catch(()=>[]),
+    api(`/api/recent?sport=${m.sport}&league=${m.league}&team=${m.away.id}&name=${encodeURIComponent(m.away.name)}`,9000).then(x=>x.recent).catch(()=>[])]);
   return [rh,ra];
 }
 function linhaForma(nome,rows){
@@ -641,7 +660,7 @@ function htmlAoVivo(d){
   let plays=d.plays||[];
   if(filtro==='pontos')plays=plays.filter(p=>p.scoring);
   let ultimoPeriodo=null;let linhas='';
-  for(const p of plays.slice(0,filtro==='pontos'?14:10)){
+  for(const p of plays.slice(0,filtro==='pontos'?14:40)){
     if(p.period!==ultimoPeriodo){ultimoPeriodo=p.period;
       linhas+=`<div class="separador">${m.sport==='futebol'?(p.period===1?'1º tempo':'2º tempo'):p.period+'º período'}</div>`;}
     const titulo=p.type?(p.player?p.type+' · '+p.player:p.type):'';
@@ -851,6 +870,25 @@ async function htmlAnalise(d){
        <div class="barra"><i style="width:${mh/tot*100}%"></i><b style="width:${ma/tot*100}%"></b></div></div>`);
   }
   const melhores=(m.state!=='pre')?bloco('melhores','Melhores jogadores da partida',htmlDestaques(d)):'';
+  /* Projeções completas (bloco que tinha sumido e quebrava a aba Análise
+     no carregando eterno): Premium vê tudo; grátis vê placares prováveis
+     + prévia borrada com cadeado, igual ao app de dentro. */
+  const linhasProj=
+    projLinha(`Total de ${unidade}`,total,atualTotal)+
+    projLinha(`${m.home.name} — ${unidade}`,expH,atualH)+
+    projLinha(`${m.away.name} — ${unidade}`,expA,atualA);
+  const completo=bloco('projecoes','Projeções estatísticas',placaresHtml+(premium
+    ?linhasProj+
+     `<div class="linha-info"><span>${esc(m.home.name)} — últimos jogos</span><b>${forma(rh)}</b></div>`+
+     `<div class="linha-info"><span>${esc(m.away.name)} — últimos jogos</span><b>${forma(ra)}</b></div>`
+    :`<div class="bloqueio-borrado"><div class="borrado" aria-hidden="true">${linhasProj}</div>
+       <div class="bloqueio-centro"><span class="cadeado-circulo">🔒</span>
+       <b>Projeções completas no Premium</b>
+       <p>Cada estatística projetada por time, com faixa provável, confiança e o verde ✓ / vermelho ✕ do que bateu ao vivo.</p>
+       ${contaAtual
+         ?'<button class="btn-liberar" onclick="document.querySelector(\'#btn-premium\').click()">👑 Liberar no Premium</button>'
+         :'<button class="btn-liberar" onclick="document.querySelector(\'#btn-conta\').click()">Criar conta e ganhar 7 dias grátis</button>'}
+       </div></div>`));
   return basico.replace('id="barra-prob"></div>','id="barra-prob">'+probabilidades+'</div>')+momentum+completo+melhores;
 }
 const ESTATISTICAS_OBJETIVO={futebol:['Gols','Escanteios','Cartões','Chutes','Chutes no gol'],
@@ -1006,7 +1044,13 @@ function render(manterScroll=true){
 window.addEventListener('scroll',()=>{clearTimeout(window._st);window._st=setTimeout(salvar,300);},{passive:true});
 (async()=>{
   try{SPORTS=(await api('/api/sports')).sports;}catch(e){SPORTS=[];}
+  relogioAtualizado();
   history.replaceState({n:0},'');
+  /* Reabriu direto numa partida/clube/aba (estado restaurado): empurra uma
+     entrada no histórico pra o voltar do celular cair na lista, não sair
+     do site. Na lista de jogos não empurra — voltar sai, como esperado. */
+  if(S.view==='partida'||S.view==='clube'||S.aba!=='jogos')
+    history.pushState({n:1,restaurado:true},'');
   aplicarConta(contaAtual);          // abre já com o estado salvo da conta
   atualizarConta().then(()=>render(false)); // confere teste/validade no servidor
   await render();

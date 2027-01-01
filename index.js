@@ -41,10 +41,10 @@ function cacheGet(k){ const e=cache.get(k); if(!e) return null; if(Date.now()>e.
 function cacheSet(k,v,ttlMs){ if(ttlMs>0) cache.set(k,{v,exp:Date.now()+ttlMs}); return v; }
 
 const lastGood = new Map(); // última resposta boa por URL: liga que falha não some da lista
-async function fetchJson(url, ttlMs=30000){
+async function fetchJson(url, ttlMs=30000, timeoutMs=9000){
   const hit = cacheGet(url); if(hit) return hit;
   try{
-    const r = await fetch(url,{headers:{'User-Agent':UA,'Accept':'application/json'},signal:AbortSignal.timeout(9000)});
+    const r = await fetch(url,{headers:{'User-Agent':UA,'Accept':'application/json'},signal:AbortSignal.timeout(timeoutMs)});
     if(!r.ok) throw new Error('HTTP '+r.status+' '+url);
     const j = await r.json();
     lastGood.set(url,j);
@@ -54,16 +54,16 @@ async function fetchJson(url, ttlMs=30000){
     throw e;
   }
 }
-async function fetchText(url, ttlMs=0){
+async function fetchText(url, ttlMs=0, timeoutMs=9000){
   const hit = cacheGet(url); if(hit) return hit;
-  const r = await fetch(url,{headers:{'User-Agent':UA,'Accept-Language':'pt-BR,pt;q=0.9,en;q=0.8'},signal:AbortSignal.timeout(9000)});
+  const r = await fetch(url,{headers:{'User-Agent':UA,'Accept-Language':'pt-BR,pt;q=0.9,en;q=0.8'},signal:AbortSignal.timeout(timeoutMs)});
   if(!r.ok) throw new Error('HTTP '+r.status);
   const t = await r.text();
   return cacheSet(url,t,ttlMs);
 }
-const espn = (sport,league,rest,ttl)=>fetchJson(
+const espn = (sport,league,rest,ttl,timeoutMs)=>fetchJson(
   `https://site.api.espn.com/apis/site/v2/sports/${SPORTS[sport].espn}/${league}/${rest}`+
-  (rest.includes('?')?'&':'?')+'lang=pt&region=br', ttl);
+  (rest.includes('?')?'&':'?')+'lang=pt&region=br', ttl, timeoutMs);
 
 /* ---------------- normalização ---------------- */
 function teamOf(c){
@@ -230,6 +230,41 @@ function minutoDe(clock){
 }
 function playsOf(summary){
   let raw=summary.plays||summary.scoringPlays||[];
+  /* Elenco da partida p/ achar o jogador citado no commentary (minuto a
+     minuto vem sem participants — sem isso o lance ficava só com ponto). */
+  const elenco=[];
+  for(const r of summary.rosters||[])for(const p of r.roster||[]){
+    const a=p.athlete||{};if(a.displayName)elenco.push({name:a.displayName,id:String(a.id||'')});}
+  for(const t of (summary.boxscore||{}).players||[])for(const g of t.statistics||[])
+    for(const a of g.athletes||[]){const at=a.athlete||{};
+      if(at.displayName&&!elenco.some(e=>e.name===at.displayName))
+        elenco.push({name:at.displayName,id:String(at.id||'')});}
+  elenco.sort((a,b)=>b.name.length-a.name.length); // nome mais longo primeiro
+  const jogadorNoTexto=texto=>{
+    if(!texto)return null;
+    const direto=elenco.find(e=>texto.includes(e.name));
+    if(direto)return direto;
+    // sobrenome único no elenco (ex.: "Falta de Shaughnessy")
+    const porSobrenome=elenco.filter(e=>{
+      const s=e.name.split(/\s+/).slice(-1)[0];
+      return s.length>3&&new RegExp('\\b'+s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b').test(texto);});
+    return porSobrenome.length===1?porSobrenome[0]:null;
+  };
+  const tipoNoTexto=texto=>{
+    const t=(texto||'').toLowerCase();
+    if(/^escanteio|escanteio,/.test(t))return 'Escanteio';
+    if(/^substitui/.test(t))return 'Substituição';
+    if(/cartão amarelo|cartao amarelo/.test(t))return 'Cartão amarelo';
+    if(/cartão vermelho|cartao vermelho/.test(t))return 'Cartão vermelho';
+    if(/^gol/.test(t))return 'Gol';
+    if(/finaliza|chute| cabeceio/.test(t))return 'Finalização';
+    if(/defesa|defende|espalma/.test(t))return 'Defesa';
+    if(/impedimento/.test(t))return 'Impedimento';
+    if(/falta/.test(t))return 'Falta';
+    if(/pênalti|penalti/.test(t))return 'Pênalti';
+    if(/lesão|lesao|atendimento/.test(t))return 'Atendimento';
+    return '';
+  };
   /* Futebol na ESPN não tem plays: tem keyEvents + commentary. Sem isso os
      lances ficavam vazios em jogo ao vivo com gol. */
   if(!raw.length&&(summary.keyEvents||summary.commentary)){
@@ -259,15 +294,21 @@ function playsOf(summary){
     if(!text&&!tipo) continue;
     const ath=(p.participants&&p.participants[0]&&p.participants[0].athlete)||{};
     const clock=(p.clock&&p.clock.displayValue)||'';
+    /* Sem participants (commentary): jogador e tipo saem do próprio texto,
+       pra foto do jogador aparecer no lance igual ao app de dentro. */
+    const citado=ath.displayName?null:jogadorNoTexto(text);
+    const player=ath.displayName||(citado?citado.name:'');
+    const playerId=ath.id?String(ath.id):(citado?citado.id:'');
+    const tipoFinal=tipo||tipoNoTexto(text);
     /* Dedupe forte: mesmo minuto + mesmo tipo + mesmo jogador é o mesmo
        lance (a ESPN duplica "Jogo atrasado" um por time). */
-    const key=clock+'|'+(tipo||text.slice(0,40))+'|'+(ath.displayName||'');
+    const key=clock+'|'+(tipoFinal||text.slice(0,40))+'|'+player;
     if(seen.has(key)) continue; seen.add(key);
     out.push({ id:String(p.id||key), period:(p.period&&p.period.number)||p.period||0,
-      clock, text, type:tipo, scoring:!!p.scoringPlay,
+      clock, text, type:tipoFinal, scoring:!!p.scoringPlay,
       homeScore:p.homeScore!=null?p.homeScore:null, awayScore:p.awayScore!=null?p.awayScore:null,
-      teamId:p.team?String(p.team.id):'', player:ath.displayName||'',
-      playerId:ath.id?String(ath.id):'',
+      teamId:p.team?String(p.team.id):'', player,
+      playerId,
       x:(p.coordinate&&typeof p.coordinate.x==='number')?p.coordinate.x:null,
       y:(p.coordinate&&typeof p.coordinate.y==='number')?p.coordinate.y:null });
   }
@@ -505,7 +546,7 @@ function rowsEspn(events,teamId){
 }
 async function recent365(sport,name){
   if(!name||name==='—')return [];
-  const busca=await fetchJson(`https://webws.365scores.com/web/search/?appTypeId=5&langId=1&timezoneName=America/Boa_Vista&query=${encodeURIComponent(name)}`,60*60*1000);
+  const busca=await fetchJson(`https://webws.365scores.com/web/search/?appTypeId=5&langId=1&timezoneName=America/Boa_Vista&query=${encodeURIComponent(name)}`,60*60*1000,3500);
   const alvo=normNome(name);
   const cand=(busca.competitors||[]).filter(c=>c.sportId===SPORT365[sport]);
   const comp=cand.find(c=>normNome(c.name)===alvo)||cand.find(c=>normNome(c.longName||'')===alvo)
@@ -518,7 +559,7 @@ async function recent365(sport,name){
   for(let i=lote*6;i<lote*6+6;i++){const fim=new Date(Date.now()-i*30*864e5);const ini=new Date(fim.getTime()-30*864e5);
     janelas.push([ini,fim]);}
   const partes=await Promise.allSettled(janelas.map(([ini,fim])=>fetchJson(
-    `https://webws.365scores.com/web/games/?appTypeId=5&langId=1&timezoneName=America/Boa_Vista&competitors=${comp.id}&startDate=${fmt(ini)}&endDate=${fmt(fim)}`,30*60*1000)));
+    `https://webws.365scores.com/web/games/?appTypeId=5&langId=1&timezoneName=America/Boa_Vista&competitors=${comp.id}&startDate=${fmt(ini)}&endDate=${fmt(fim)}`,30*60*1000,3500)));
   for(const parte of partes){
     if(parte.status!=='fulfilled')continue;
     for(const g of parte.value.games||[]){
@@ -535,9 +576,9 @@ async function recent365(sport,name){
 }
 async function recentTsdb(name){
   if(!name||name==='—')return [];
-  const j=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchteams.php?t=${encodeURIComponent(name)}`,60*60*1000).catch(()=>({teams:null}));
+  const j=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchteams.php?t=${encodeURIComponent(name)}`,60*60*1000,3500).catch(()=>({teams:null}));
   const t=(j.teams||[])[0];if(!t)return [];
-  const e=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/eventslast.php?id=${t.idTeam}`,30*60*1000).catch(()=>({results:null}));
+  const e=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/eventslast.php?id=${t.idTeam}`,30*60*1000,3500).catch(()=>({results:null}));
   return (e.results||[]).filter(x=>x.intHomeScore!=null&&x.intAwayScore!=null).map(x=>{
     const souCasa=String(x.idHomeTeam)===String(t.idTeam);
     const gf=Number(souCasa?x.intHomeScore:x.intAwayScore),ga=Number(souCasa?x.intAwayScore:x.intHomeScore);
@@ -545,47 +586,58 @@ async function recentTsdb(name){
       result:gf>ga?'V':gf<ga?'D':'E',fonte:'TheSportsDB'};
   });
 }
+const recentEmAndamento=new Map(); // mesmo time pedido 2x = uma busca só
 async function teamRecent(sport,league,teamId,name){
-  const key=`recent2:${sport}:${league}:${teamId}:${normNome(name)}`;
+  const key=`recent3:${sport}:${league}:${teamId}:${normNome(name)}`;
   const hit=cacheGet(key);if(hit)return hit;
-  let rows=[];const fontes=[];
-  if(SPORTS[sport]&&SPORTS[sport].espn&&teamId){
-    const ano=new Date().getFullYear();
-    for(const season of [null,ano,ano-1,ano-2]){
-      if(rows.length>=12)break;
-      try{
-        const j=await espn(sport,league,`teams/${teamId}/schedule${season?`?season=${season}`:''}`,10*60*1000);
-        const novas=rowsEspn(j.events,teamId);
-        if(novas.length&&!fontes.includes('ESPN'))fontes.push('ESPN');
-        rows=rows.concat(novas);
-      }catch(e){}
-    }
-  }
-  if(rows.length<8&&SPORTS[sport]&&SPORTS[sport].espn&&teamId){
-    // mesmo time em outra competição da ESPN (copa, outra divisão, continental)
-    for(const [outraLiga] of SPORTS[sport].leagues.slice(0,14)){
-      if(rows.length>=12||outraLiga===league)continue;
-      try{const j=await espn(sport,outraLiga,`teams/${teamId}/schedule`,10*60*1000);
-        const novas=rowsEspn(j.events,teamId);
-        if(novas.length&&!fontes.includes('ESPN'))fontes.push('ESPN');
-        rows=rows.concat(novas);}catch(e){}
-    }
-  }
-  if(rows.length<8&&name){
-    try{const r365=await recent365(sport,name);
-      if(r365.length){fontes.push('365scores');rows=rows.concat(r365);}}catch(e){}
-  }
-  if(rows.length<5&&name){
-    try{const rts=await recentTsdb(name);
-      if(rts.length){fontes.push('TheSportsDB');rows=rows.concat(rts);}}catch(e){}
-  }
-  // dedupe por data+adversário+placar, ordena e fica com os 20 mais recentes
-  const vistos=new Set();
-  rows=rows.filter(r=>{const k=`${String(r.date).slice(0,10)}|${normNome(r.opp)}|${r.gf}x${r.ga}`;
-    if(vistos.has(k))return false;vistos.add(k);return true;})
-    .sort((a,b)=>new Date(a.date)-new Date(b.date)).slice(-20);
-  const out={recent:rows,fontes};
-  return cacheSet(key,out,rows.length?10*60*1000:60*1000);
+  if(recentEmAndamento.has(key))return recentEmAndamento.get(key);
+  const trabalho=(async()=>{
+    const estado={rows:[],fontes:[]};
+    const juntar=(novas,fonte)=>{if(novas&&novas.length){
+      if(!estado.fontes.includes(fonte))estado.fontes.push(fonte);
+      estado.rows=estado.rows.concat(novas);}};
+    const buscar=async()=>{
+      const temEspn=SPORTS[sport]&&SPORTS[sport].espn&&teamId;
+      if(temEspn){
+        /* Temporadas em PARALELO com timeout curto por fonte — antes era
+           sequencial (4 temporadas + 14 ligas x 9s) e a Análise ficava
+           presa no carregando por mais de 45s. */
+        const ano=new Date().getFullYear();
+        const partes=await Promise.allSettled([null,ano-1].map(season=>
+          espn(sport,league,`teams/${teamId}/schedule${season?`?season=${season}`:''}`,10*60*1000,3500)));
+        for(const parte of partes)
+          if(parte.status==='fulfilled')juntar(rowsEspn(parte.value.events,teamId),'ESPN');
+      }
+      if(estado.rows.length<8&&temEspn){
+        // mesmo time em outra competição da ESPN, tudo em paralelo
+        const outras=SPORTS[sport].leagues.slice(0,14).map(l=>l[0]).filter(l=>l!==league);
+        const partes=await Promise.allSettled(outras.map(outraLiga=>
+          espn(sport,outraLiga,`teams/${teamId}/schedule`,10*60*1000,3000)));
+        for(const parte of partes)
+          if(parte.status==='fulfilled')juntar(rowsEspn(parte.value.events,teamId),'ESPN');
+      }
+      if(estado.rows.length<8&&name){
+        // 365scores e TheSportsDB ao mesmo tempo, não um depois do outro
+        const [r365,rts]=await Promise.allSettled([recent365(sport,name),recentTsdb(name)]);
+        if(r365.status==='fulfilled')juntar(r365.value,'365scores');
+        if(rts.status==='fulfilled')juntar(rts.value,'TheSportsDB');
+      }
+    };
+    /* Teto duro de ~7s: responde com o que já tiver (a projeção nunca fica
+       vazia — amostra curta é puxada pra média do esporte no cliente — e
+       nunca infinita). O que chegar depois entra no cache da fonte. */
+    let estourou=false;
+    await Promise.race([buscar(),new Promise(r=>setTimeout(()=>{estourou=true;r();},7000))]);
+    const vistos=new Set();
+    const rows=estado.rows.filter(r=>{const k=`${String(r.date).slice(0,10)}|${normNome(r.opp)}|${r.gf}x${r.ga}`;
+      if(vistos.has(k))return false;vistos.add(k);return true;})
+      .sort((a,b)=>new Date(a.date)-new Date(b.date)).slice(-20);
+    const out={recent:rows,fontes:estado.fontes};
+    // estourou o teto: cache curto pra tentar de novo logo; completo: 10min
+    return cacheSet(key,out,estourou?60*1000:(rows.length?10*60*1000:60*1000));
+  })();
+  recentEmAndamento.set(key,trabalho);
+  try{return await trabalho;}finally{recentEmAndamento.delete(key);}
 }
 
 /* ---------------- tabelas / clube / busca ---------------- */
@@ -716,37 +768,52 @@ async function webInfo(q){
    futebol), TheSportsDB (cutout/thumb) e Wikipédia PT/EN. Proxy no servidor
    pra não quebrar por hotlink; cache longo. */
 const fotoCache=new Map();
+const fotoEmAndamento=new Map();
+async function baixarFoto(u){
+  try{
+    const r=await fetch(u,{headers:{'User-Agent':UA},signal:AbortSignal.timeout(4000)});
+    const tipo=r.headers.get('content-type')||'';
+    if(r.ok&&tipo.startsWith('image/'))
+      return {bytes:Buffer.from(await r.arrayBuffer()),tipo};
+  }catch(e){}
+  return null;
+}
 async function resolverFoto(nome,id,sport){
   const chave=(sport||'')+'|'+(id||'')+'|'+normNome(nome);
   if(fotoCache.has(chave))return fotoCache.get(chave);
-  const urls=[];
-  if(id&&sport==='futebol')urls.push(`https://a.espncdn.com/i/headshots/soccer/players/full/${id}.png`);
-  if(id&&sport==='basquete')urls.push(`https://a.espncdn.com/i/headshots/nba/players/full/${id}.png`);
-  try{
-    const j=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p=${encodeURIComponent(nome)}`,7*24*3600*1000);
+  if(fotoEmAndamento.has(chave))return fotoEmAndamento.get(chave);
+  const trabalho=(async()=>{
+    /* 1) Headshot ESPN direto pelo id (rápido). Antes o servidor buscava
+       TheSportsDB + Wikipédia PT + EN em sequência antes de tentar a foto. */
+    const diretas=[];
+    if(id&&sport==='futebol')diretas.push(`https://a.espncdn.com/i/headshots/soccer/players/full/${id}.png`);
+    if(id&&sport==='basquete')diretas.push(`https://a.espncdn.com/i/headshots/nba/players/full/${id}.png`);
+    for(const u of diretas){const f=await baixarFoto(u);if(f)return f;}
+    // 2) TheSportsDB e Wikipédia PT/EN em paralelo, timeout curto
+    const buscas=await Promise.allSettled([
+      fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p=${encodeURIComponent(nome)}`,7*24*3600*1000,3500),
+      fetchJson(`https://pt.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(nome.replace(/ /g,'_'))}`,7*24*3600*1000,3500),
+      fetchJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(nome.replace(/ /g,'_'))}`,7*24*3600*1000,3500)]);
+    const urls=[];
     const alvo=normNome(nome);
-    const cand=(j.player||[]).filter(p=>normNome(p.strPlayer)===alvo);
-    for(const p of cand){if(p.strCutout)urls.push(p.strCutout);if(p.strThumb)urls.push(p.strThumb);}
-  }catch(e){}
-  for(const lang of ['pt','en']){
-    try{
-      const w=await fetchJson(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(nome.replace(/ /g,'_'))}`,7*24*3600*1000);
-      if(w.thumbnail&&normNome(w.title||'')===normNome(nome))urls.push(w.thumbnail.source);
-    }catch(e){}
-  }
-  let achada=null;
-  for(const u of urls){
-    try{
-      const r=await fetch(u,{headers:{'User-Agent':UA},signal:AbortSignal.timeout(7000)});
-      const tipo=r.headers.get('content-type')||'';
-      if(r.ok&&tipo.startsWith('image/')){
-        achada={bytes:Buffer.from(await r.arrayBuffer()),tipo};break;
-      }
-    }catch(e){}
-  }
-  fotoCache.set(chave,achada);
-  if(!achada)setTimeout(()=>fotoCache.delete(chave),3600*1000); // falha tenta de novo em 1h
-  return achada;
+    if(buscas[0].status==='fulfilled')
+      for(const p of (buscas[0].value.player||[]).filter(p=>normNome(p.strPlayer)===alvo)){
+        if(p.strCutout)urls.push(p.strCutout);if(p.strThumb)urls.push(p.strThumb);}
+    for(const b of buscas.slice(1))
+      if(b.status==='fulfilled'&&b.value.thumbnail&&normNome(b.value.title||'')===alvo)
+        urls.push(b.value.thumbnail.source);
+    for(const u of urls){const f=await baixarFoto(u);if(f)return f;}
+    return null;
+  })();
+  // teto geral: foto nunca segura a tela; sem foto cai nas iniciais
+  const comTeto=Promise.race([trabalho,new Promise(r=>setTimeout(()=>r(null),8000))]);
+  fotoEmAndamento.set(chave,comTeto);
+  try{
+    const achada=await comTeto;
+    fotoCache.set(chave,achada);
+    if(!achada)setTimeout(()=>fotoCache.delete(chave),3600*1000); // falha tenta de novo em 1h
+    return achada;
+  }finally{fotoEmAndamento.delete(chave);}
 }
 
 /* ---------------- HTTP ---------------- */
