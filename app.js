@@ -20,7 +20,8 @@ let favoritos=store.get('favoritos',[]); // {sport,league,id,name,logo}
 let objetivos=store.get('objetivos',{}); // matchId -> [{rotulo,alvo,escopo}]
 let recolhidos=store.get('recolhidos',{});
 let avisos=store.get('avisos',false);
-let cacheCliente={};
+let cacheCliente={}; let ultimaAtualizacao=Date.now();
+setInterval(()=>{const el=$('#atualizado');if(el)el.textContent='atualizado há '+Math.max(0,Math.round((Date.now()-ultimaAtualizacao)/1000))+'s';},1000);
 
 function hoje(){const d=new Date();return d.toLocaleDateString('en-CA',{timeZone:'America/Boa_Vista'});}
 function salvar(){store.set('estado',{sport:S.sport,aba:S.aba,date:S.date,filtro:S.filtro,view:S.view,
@@ -33,6 +34,7 @@ function diaLabel(iso){const d=new Date(iso+'T12:00:00');const h=hoje();
   if(iso===ontem)return'Jogos de ontem';const amanha=new Date(Date.now()+864e5).toLocaleDateString('en-CA',{timeZone:'America/Boa_Vista'});
   if(iso===amanha)return'Jogos de amanhã';
   return d.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit'});}
+const fmt1=n=>Number(n).toFixed(1).replace('.',',');
 const carregando=()=>'<div class="carregando" role="status" aria-label="Carregando"><span class="bolinhas"><i></i><i></i><i></i></span>Carregando</div>';
 const bolinhas=()=>'<span class="bolinhas" role="status" aria-label="Carregando"><i></i><i></i><i></i></span>';
 function toast(msg){const t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,6000);
@@ -84,6 +86,7 @@ $('#btn-sino').addEventListener('click',async()=>{
   if(avisos&&'Notification'in window&&Notification.permission==='default')await Notification.requestPermission();
   renderTopo();toast(avisos?'Avisos de gol ligados 🔔':'Avisos desligados');});
 $('#btn-premium').addEventListener('click',abrirPremium);
+$('#btn-atualizar').addEventListener('click',()=>{ultimaAtualizacao=Date.now();render(false);});
 $('#btn-conta').addEventListener('click',()=>{
   if(!contaAtual)return abrirConta('cadastro');
   abrirModal(`<button class="fechar" data-fechar aria-label="Fechar">✕</button>
@@ -255,7 +258,7 @@ async function abrirJogador(nome,aoVivoStats,matchInfo){
       :cadeadoHtml('Valor de mercado, contrato e carreira completa são do Premium.');
     const recolherDados=!!aoVivoStats; // ao vivo: dados minimizados, estatística em destaque
     $('#modal .modal-cartao').innerHTML=`<button class="fechar" data-fechar>✕</button>
-      <div class="ficha-topo">${player.photo?`<img src="${esc(player.photo)}" alt="">`:''}
+      <div class="ficha-topo">${player.photo?`<img src="${esc(player.photo)}" alt="" onerror="this.src='/api/foto-jogador?name='+encodeURIComponent('${esc(nome)}')">`:`<img src="/api/foto-jogador?name=${encodeURIComponent(nome)}" alt="" onerror="this.remove()">`}
       <h2>${esc(player.name)}</h2><p style="color:var(--mut)">${esc(player.team)}${player.position?' · '+esc(player.position):''}</p>
       ${statsHtml}</div>
       ${bloco('ficha-dados','Dados do jogador',dados||'<div class="vazio">Sem dados.</div>')}
@@ -320,7 +323,7 @@ async function atualizarJogos(){
   buscandoJogos=true;
   try{
     const {matches}=await api(`/api/matches?sport=${S.sport}&date=${S.date}`);
-    $('#atualizado').textContent='atualizado '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    ultimaAtualizacao=Date.now();
     detectarGols(matches);
     let lista=matches;
     if(S.filtro==='aovivo')lista=matches.filter(m=>m.state==='in');
@@ -410,7 +413,7 @@ function telaBusca(){
     try{const {results}=await api('/api/search?q='+encodeURIComponent(q));
       $('#resultados').innerHTML=results.length?bloco('busca','Resultados',results.map(r=>
         `<button class="jogador-linha" data-resultado='${esc(JSON.stringify(r))}'>
-         ${r.logo?`<img src="${esc(r.logo)}" alt="">`:'<span class="sem-foto">?</span>'}
+         ${r.kind==='player'?fotoJogador({name:r.name,id:''}):(r.logo?`<img src="${esc(r.logo)}" alt="">`:'<span class="sem-foto">?</span>')}
          <span class="info"><b>${esc(r.name)}</b><small>${r.kind==='team'?esc(r.league)+' · '+esc(r.country):'Jogador · '+esc(r.team)}</small></span></button>`).join(''))
         :'<div class="vazio">Nada encontrado.</div>';
       document.querySelectorAll('[data-resultado]').forEach(b=>b.onclick=()=>{
@@ -478,7 +481,7 @@ function desenharPartida(){
   const unidade=m.sport==='futebol'?'gols':'pontos';
   $('#objetivo-fixo').innerHTML=htmlObjetivos(d,unidade);ligarObjetivos(d);
   const c=$('#partida-conteudo');
-  if(S.matchTab==='aovivo')c.innerHTML=htmlAoVivo(d)+bloco('destaques','Destaques',htmlDestaques(d))+htmlStats(d);
+  if(S.matchTab==='aovivo')c.innerHTML=htmlAoVivo(d)+bloco('destaques','Destaques da partida',htmlDestaques(d))+htmlStats(d);
   else if(S.matchTab==='escalacao')c.innerHTML=htmlEscalacao(d)+htmlDesfalques(d);
   else if(S.matchTab==='noticias')c.innerHTML=htmlNoticias(d.news,m);
   else if(S.matchTab==='confronto'){c.innerHTML=carregando();
@@ -491,13 +494,21 @@ function desenharPartida(){
 }
 function htmlInfoJogo(d){
   const m=d.match;
-  const info=[['Competição',m.leagueName||m.league],
-    ['Data e hora',new Date(m.date).toLocaleString('pt-BR',{timeZone:'America/Boa_Vista',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})],
-    ['Estádio',d.venue],['Cidade',d.city],['Árbitro',(d.officials||[]).join(', ')],
-    ['Público',d.attendance?Number(d.attendance).toLocaleString('pt-BR'):''],
-    ['Transmissão',d.broadcast?esc(d.broadcast):'<span id="transmissao">'+bolinhas()+'</span>']]
-    .filter(x=>x[1]).map(x=>`<div class="linha-info"><span>${x[0]}</span><b>${x[1]}</b></div>`).join('');
-  return bloco('info','Informações do jogo',info);
+  const dataExt=new Date(m.date).toLocaleDateString('pt-BR',{timeZone:'America/Boa_Vista',weekday:'long',day:'2-digit',month:'long'})
+    +' às '+hora(m.date)+' (horário de Boa Vista)';
+  const linha=(ico,rotulo,valor)=>valor?`<div class="info-linha"><span class="info-ico">${ico}</span>
+    <span><small>${rotulo}</small><b>${valor}</b></span></div>`:'';
+  const canais=d.broadcast?d.broadcast.split('·').map(c=>`<span class="selo-canal">${esc(c.trim())}</span>`).join(' ')
+    :'<span id="transmissao">'+bolinhas()+'</span>';
+  return bloco('info','Informações do jogo',
+    linha('🏆','Competição',esc(m.leagueName||m.league))+
+    linha('📅','Data e hora',esc(dataExt))+
+    linha('📍','Local',esc([d.venue,d.city].filter(Boolean).join(' — ')))+
+    linha('🕶','Árbitro',esc((d.officials||[]).join(', ')))+
+    linha('📺','Onde assistir',canais)+
+    linha('👥','Capacidade do estádio',d.capacity?Number(d.capacity).toLocaleString('pt-BR')+' lugares':'')+
+    linha('👥','Público',d.attendance?Number(d.attendance).toLocaleString('pt-BR'):'')+
+    linha('☁️','Clima',esc(d.weather||'')));
 }
 function htmlDesfalques(d){
   const desfalques=(d.injuries||[]).flatMap(t=>t.list.map(i=>
@@ -518,14 +529,31 @@ function linhaForma(nome,rows){
 }
 async function htmlConfronto(d){
   const m=d.match;const [rh,ra]=await recentesDosDois(d);
-  const diretos=rh.filter(r=>r.oppId===String(m.away.id));
-  const h2h=diretos.length?diretos.slice(-8).reverse().map(r=>
-    `<div class="linha-info"><span>${new Date(r.date).toLocaleDateString('pt-BR')} · ${r.home?esc(m.home.name):esc(m.away.name)} em casa</span><b>${r.home?r.gf+' × '+r.ga:r.ga+' × '+r.gf}</b></div>`).join('')
+  const ultimas=(time,rows)=>`<div class="ultimas-cab">${time.logo?`<img src="${esc(time.logo)}" alt="">`:''}<b>${esc(time.name)}</b>
+      <span class="forma">${rows.slice(-5).map(r=>`<i class="${r.result}">${r.result}</i>`).join('')}</span></div>`+
+    rows.slice(-10).reverse().map(r=>`<div class="ultima-linha">
+      <i class="chip-resultado ${r.result}">${r.result}</i>
+      <span class="ultima-data">${new Date(r.date).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit'})}</span>
+      ${r.oppLogo?`<img src="${esc(r.oppLogo)}" alt="">`:'<span class="sem-escudo">?</span>'}
+      <span class="ultima-opp">${esc(r.opp)} <small>${r.home?'casa':'fora'}</small></span>
+      <b>${r.gf} × ${r.ga}</b></div>`).join('');
+  const diretos=rh.filter(r=>r.oppId===String(m.away.id)||normNomeCli(r.opp)===normNomeCli(m.away.name));
+  let resumo='';
+  if(diretos.length){
+    const ult=diretos.slice(-5);
+    const vh=ult.filter(r=>r.result==='V').length, e=ult.filter(r=>r.result==='E').length, va=ult.filter(r=>r.result==='D').length;
+    resumo=`<div class="separador" style="text-transform:none;font-size:14px;color:var(--txt)">Últimos ${ult.length} confrontos: ${esc(m.home.abbr||'')} ${vh}V · ${e}E · ${esc(m.away.abbr||'')} ${va}V</div>`;
+  }
+  const h2h=diretos.length?resumo+diretos.slice(-8).reverse().map(r=>
+    `<div class="h2h-linha"><span>${new Date(r.date).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit'})}</span>
+     <span class="h2h-casa">${esc(r.home?m.home.name:m.away.name)}</span>
+     <b class="selo-placar">${r.home?r.gf+' × '+r.ga:r.ga+' × '+r.gf}</b>
+     <span>${esc(r.home?m.away.name:m.home.name)}</span></div>`).join('')
     :'<div class="vazio">Sem confronto direto recente.</div>';
-  return bloco('h2h',`Confronto direto · ${m.home.name} × ${m.away.name}`,h2h)+
-    bloco('forma-h','Últimos jogos · '+m.home.name,linhaForma(m.home.name,rh))+
-    bloco('forma-a','Últimos jogos · '+m.away.name,linhaForma(m.away.name,ra));
+  return bloco('ultimas10','Últimas 10 partidas',ultimas(m.home,rh)+ultimas(m.away,ra))+
+    bloco('h2h','Confrontos diretos',h2h);
 }
+const normNomeCli=s=>(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
 async function buscarTransmissao(d){
   const el=$('#transmissao');if(!el)return;
   try{const q=`${d.match.home.name} x ${d.match.away.name} onde assistir transmissão`;
@@ -533,17 +561,31 @@ async function buscarTransmissao(d){
     el.textContent=v.channels.length?v.channels.join(', ')+' ('+v.source+')':'não confirmado ainda';
   }catch(e){el.textContent='ainda não confirmado';}
 }
+function notaJogador(stats){
+  const n=k=>Number((stats||{})[k]||0);
+  let nota=6.4+n('totalGoals')*1.1+n('goalAssists')*.7+n('shotsOnTarget')*.18+n('totalShots')*.05
+    +n('saves')*.35-n('yellowCards')*.4-n('redCards')*1.2-n('ownGoals')*1.2;
+  return Math.max(4.5,Math.min(10,nota));
+}
 function htmlDestaques(d){
   const linhas=[];
   for(const t of d.players||[])for(const g of t.groups)for(const a of g.athletes){
     const ptsIdx=g.names.findIndex(n=>/points|goals/i.test(n));
-    if(ptsIdx>=0&&Number(a.stats[ptsIdx])>0)linhas.push({nome:a.name,id:a.id,v:a.stats[ptsIdx],foto:a.headshot});
+    if(ptsIdx>=0&&Number(a.stats[ptsIdx])>0)linhas.push({nome:a.name,id:a.id,v:a.stats[ptsIdx],rotulo:'pts'});
   }
-  linhas.sort((a,b)=>Number(b.v)-Number(a.v));
+  if(!linhas.length){ // futebol: destaques dos rosters com nota da partida
+    for(const r of d.rosters||[])for(const p of r.roster){
+      const st=p.stats||{};
+      const impacto=Number(st.totalGoals||0)*3+Number(st.goalAssists||0)*2+Number(st.shotsOnTarget||0)
+        +Number(st.saves||0)*1.5+Number(st.totalShots||0)*.3;
+      if(impacto>0)linhas.push({nome:p.name,id:p.id,v:fmt1(notaJogador(st)),rotulo:'nota',impacto});
+    }
+    linhas.sort((a,b)=>b.impacto-a.impacto);
+  }else linhas.sort((a,b)=>Number(b.v)-Number(a.v));
   if(!linhas.length)return '<div class="vazio">Sem destaques ainda.</div>';
   return linhas.slice(0,6).map(l=>`<button class="jogador-linha" data-jogador="${esc(l.nome)}">
-    ${l.foto?`<img src="${esc(l.foto)}" alt="">`:'<span class="sem-foto">★</span>'}
-    <span class="info"><b>${esc(l.nome)}</b></span><span class="num">${esc(l.v)}</span></button>`).join('');
+    ${fotoJogador({name:l.nome,id:l.id})}
+    <span class="info"><b>${esc(l.nome)}</b><small>${l.rotulo==='nota'?'Nota na partida':''}</small></span><span class="num">${esc(l.v)}</span></button>`).join('');
 }
 function campoSvg(m,plays){
   const basquete=m.sport==='basquete';
@@ -561,27 +603,56 @@ function campoSvg(m,plays){
     </g>
     <circle cx="50" cy="31" r=".8" fill="#fff"/>
     ${basquete?'':'<circle cx="12" cy="31" r=".8" fill="#fff"/><circle cx="88" cy="31" r=".8" fill="#fff"/>'}
+    <g font-size="3.4" font-weight="800" fill="#fff">
+      <rect x="2.5" y="3" width="15" height="6.5" rx="3.25" fill="rgba(0,0,0,.55)"/>
+      ${m.home.logo?`<image href="${esc(m.home.logo)}" x="3.5" y="3.7" width="5" height="5"/>`:''}
+      <text x="9.5" y="7.6">${esc(m.home.abbr||'')}</text>
+      <rect x="82.5" y="3" width="15" height="6.5" rx="3.25" fill="rgba(0,0,0,.55)"/>
+      <text x="84" y="7.6">${esc(m.away.abbr||'')}</text>
+      ${m.away.logo?`<image href="${esc(m.away.logo)}" x="91.5" y="3.7" width="5" height="5"/>`:''}
+    </g>
     <rect x="34" y="3" width="32" height="7.5" rx="3.75" fill="rgba(0,0,0,.45)"/>
     <text x="50" y="8.6" text-anchor="middle" fill="#fff" font-size="4.6" font-weight="800">${m.home.score==null?'':m.home.score} × ${m.away.score==null?'':m.away.score}${m.state==='post'?' · Encerrado':m.state==='in'?' · '+esc(m.clock):''}</text>
     <circle cx="${bx}" cy="${by*0.62}" r="3.4" fill="rgba(255,255,255,.25)"/>
     <circle cx="${bx}" cy="${by*0.62}" r="2.1" fill="#fff" stroke="#0b0f14" stroke-width=".6"/>
   </svg></div>`;
 }
+function htmlPosse(d){
+  const [a,b]=d.stats||[];if(!a||!b)return '';
+  const pa=(a.stats||[]).find(x=>x.name==='possessionPct'),pb=(b.stats||[]).find(x=>x.name==='possessionPct');
+  if(!pa||!pb)return '';
+  const va=parseFloat(String(pa.value).replace(',','.'))||0,vb=parseFloat(String(pb.value).replace(',','.'))||0;
+  return `<div class="posse"><div class="posse-nums"><span>${esc(d.match.home.abbr||'')} ${esc(pa.value)}</span>
+    <span>Posse de bola</span><span>${esc(pb.value)} ${esc(d.match.away.abbr||'')}</span></div>
+    <div class="barra"><i style="width:${va}%"></i><b style="width:${vb}%"></b></div></div>`;
+}
+function iconeLance(p){
+  const t=(p.type||'').toLowerCase();
+  if(p.scoring||t.includes('gol'))return '<span class="ico-lance gol">⚽</span>';
+  if(t.includes('amarelo'))return '<span class="ico-lance cartao-amarelo"></span>';
+  if(t.includes('vermelho'))return '<span class="ico-lance cartao-vermelho"></span>';
+  if(t.includes('substitui'))return '<span class="ico-lance">⇄</span>';
+  if(t.includes('escanteio'))return '<span class="ico-lance">⚑</span>';
+  if(t.includes('defesa'))return '<span class="ico-lance">🧤</span>';
+  return '<span class="ico-lance">•</span>';
+}
 function htmlAoVivo(d){
   const m=d.match;const filtro=store.get('filtroLances','todos');
   let plays=d.plays||[];
   if(filtro==='pontos')plays=plays.filter(p=>p.scoring);
   let ultimoPeriodo=null;let linhas='';
-  for(const p of plays.slice(0,120)){
+  for(const p of plays.slice(0,filtro==='pontos'?14:10)){
     if(p.period!==ultimoPeriodo){ultimoPeriodo=p.period;
       linhas+=`<div class="separador">${m.sport==='futebol'?(p.period===1?'1º tempo':'2º tempo'):p.period+'º período'}</div>`;}
+    const titulo=p.type?(p.player?p.type+' · '+p.player:p.type):'';
+    const desc=p.text&&p.text!==p.type&&p.text!==p.player?p.text:'';
     linhas+=`<div class="lance ${p.scoring?'':'comum'}">
       <span class="tempo">${esc(p.clock)}</span>
-      ${p.player?`<button data-jogador="${esc(p.player)}"><img src="" alt="" onerror="this.style.display='none'"></button>`:'<span></span>'}
-      <span>${p.scoring?`<span class="selo">${m.sport==='futebol'?'GOL':'PONTO'}</span> `:''}<b>${esc(p.type||'Lance')}</b>${p.player?' · '+esc(p.player):''}<br><small style="color:var(--mut)">${esc(p.text)}</small></span>
-      <span class="placar-momento">${p.homeScore!=null?p.homeScore+' × '+p.awayScore:''}</span></div>`;
+      <span class="lance-ico">${iconeLance(p)}${p.player?`<button data-jogador="${esc(p.player)}">${fotoJogador({name:p.player,id:p.playerId})}</button>`:''}</span>
+      <span>${p.scoring?`<span class="selo">${m.sport==='futebol'?'GOL':'PONTO'}</span> `:''}${titulo?`<b>${esc(titulo)}</b>`:''}${desc?`${titulo?'<br>':''}<small style="color:var(--mut)">${esc(desc)}</small>`:''}</span>
+      <span class="placar-momento">${p.scoring&&p.homeScore!=null?p.homeScore+' × '+p.awayScore:(p.teamId===String(m.home.id)?'('+(m.home.abbr||'')+')':p.teamId===String(m.away.id)?'('+(m.away.abbr||'')+')':'')}</span></div>`;
   }
-  return campoSvg(m,d.plays)+
+  return bloco('telinha','Telinha do jogo',campoSvg(m,d.plays)+htmlPosse(d))+
     `<div class="filtros"><button data-flance="todos" class="${filtro==='todos'?'ativo':''}">Todos</button>
      <button data-flance="pontos" class="${filtro==='pontos'?'ativo':''}">${m.sport==='futebol'?'Só gols':'Só pontos'}</button></div>`+
     bloco('lances','Lances',linhas||'<div class="vazio">Sem lances ainda.</div>');
@@ -602,46 +673,65 @@ function htmlStats(d){
 }
 function fotoJogador(p){
   const ini=esc((p.name||'?').trim().split(/\s+/).map(x=>x[0]).slice(0,2).join('').toUpperCase());
-  return p.headshot?`<img src="${esc(p.headshot)}" alt="" loading="lazy" onerror="this.outerHTML='<span class=sem-foto>${ini}</span>'">`
-    :`<span class="sem-foto">${esc(p.jersey||ini)}</span>`;
+  const src='/api/foto-jogador?name='+encodeURIComponent(p.name||'')+'&id='+encodeURIComponent(p.id||'')+'&sport='+encodeURIComponent(S.sport||'futebol');
+  return `<img src="${src}" alt="" loading="lazy" onerror="this.outerHTML='<span class=sem-foto>${ini}</span>'">`;
 }
-function campinhoEscalacao(titulares,formacao){
-  // titulares desenhados no campo, igual ao app de dentro
-  const linhasForm=(formacao||'').split('-').map(Number).filter(n=>n>0);
-  const goleiro=titulares.filter(p=>/^(G|GK)$/.test(p.position));
-  const resto=titulares.filter(p=>!/^(G|GK)$/.test(p.position));
+function linhasFormacao(titulares,formacao){
+  const goleiro=titulares.filter(p=>p.grupo==='G'||p.position==='Goleiro');
+  const resto=titulares.filter(p=>!(p.grupo==='G'||p.position==='Goleiro'));
+  const lf=(formacao||'').split('-').map(Number).filter(n=>n>0);
   let linhas;
-  if(linhasForm.length&&linhasForm.reduce((a,b)=>a+b,0)===resto.length){
-    linhas=[];let i=0;
-    for(const n of linhasForm){linhas.push(resto.slice(i,i+n));i+=n;}
+  if(lf.length&&lf.reduce((a,b)=>a+b,0)===resto.length){
+    linhas=[];let i=0;for(const n of lf){linhas.push(resto.slice(i,i+n));i+=n;}
   }else{
     const porPos={D:[],M:[],F:[],X:[]};
-    for(const p of resto)porPos[/^(D|DF)$/.test(p.position)?'D':/^(M|MF)$/.test(p.position)?'M':/^(F|FW|A)$/.test(p.position)?'F':'X'].push(p);
+    for(const p of resto)porPos[['D','M','F'].includes(p.grupo)?p.grupo:'X'].push(p);
     linhas=[porPos.D,porPos.M.concat(porPos.X),porPos.F].filter(l=>l.length);
   }
-  const todas=[goleiro,...linhas].filter(l=>l.length);
-  const ponto=p=>`<button class="ponto-campo" data-jogador="${esc(p.name)}" title="${esc(p.name)}">
-    ${fotoJogador(p)}<small>${esc(p.name.split(/\s+/).slice(-1)[0])}</small></button>`;
-  return `<div class="campo-escalacao">${todas.map(l=>
-    `<div class="linha-campo">${l.map(ponto).join('')}</div>`).join('')}</div>`;
+  return [goleiro,...linhas].filter(l=>l.length);
+}
+function pontoCampo(p){
+  const st=p.stats||{};
+  const gol=Number(st.totalGoals||0)>0, cartao=Number(st.redCards||0)>0?'vermelho':Number(st.yellowCards||0)>0?'amarelo':'';
+  return `<button class="ponto-campo" data-jogador="${esc(p.name)}" title="${esc(p.name)}">
+    <span class="ponto-foto">${fotoJogador(p)}${gol?'<i class="selo-gol"></i>':''}${cartao?`<i class="selo-cartao ${cartao}"></i>`:''}${p.jersey?`<i class="selo-num">${esc(p.jersey)}</i>`:''}</span>
+    <small>${esc(p.name.split(/\s+/).slice(-1)[0])}</small></button>`;
+}
+function campinhoEscalacao(d){
+  // campinho VERTICAL único: mandante em cima, visitante embaixo espelhado
+  const [rh,ra]=d.rosters||[];
+  const metade=(r,time,inverter)=>{
+    if(!r)return '';
+    const titulares=r.roster.filter(p=>p.starter);
+    let linhas=linhasFormacao(titulares,r.formation);
+    if(inverter)linhas=[...linhas].reverse();
+    return `<div class="metade-campo"><span class="pill-time">${time.logo?`<img src="${esc(time.logo)}" alt="">`:''}${esc(time.abbr||time.name)}${r.formation?' · '+esc(r.formation):''}</span>
+      ${linhas.map(l=>`<div class="linha-campo">${l.map(pontoCampo).join('')}</div>`).join('')}</div>`;
+  };
+  return `<div class="campo-escalacao vertical">
+    <svg class="campo-linhas" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><g stroke="rgba(255,255,255,.55)" fill="none" stroke-width=".5"><rect x="3" y="3" width="94" height="94" rx="2"/><line x1="3" y1="50" x2="97" y2="50"/><circle cx="50" cy="50" r="11"/><rect x="28" y="3" width="44" height="14"/><rect x="40" y="3" width="20" height="6"/><rect x="28" y="83" width="44" height="14"/><rect x="40" y="91" width="20" height="6"/></g></svg>
+    ${metade(rh,d.match.home,false)}${metade(ra,d.match.away,true)}</div>
+    <div class="legenda-campo">Toque num jogador pra ver a ficha</div>`;
 }
 function htmlEscalacao(d){
   const times=[d.match.home,d.match.away];
   const temJogadores=(d.rosters||[]).some(r=>r.roster&&r.roster.length)||(d.players||[]).length;
   if(!temJogadores)
     return bloco('esc','Escalações','<div class="vazio">Escalação e elenco ainda não disponíveis.</div>');
+  const oficiais=(d.rosters||[]).length===2&&(d.rosters||[]).every(r=>!r.provavel&&r.roster.some(p=>p.starter));
   let html='';
+  if(oficiais)html+=bloco('esc-campo','Escalação no campinho',campinhoEscalacao(d));
   (d.rosters||[]).forEach((r,i)=>{
     const nome=times[i]?times[i].name:'Time';
     const linha=p=>`<button class="jogador-linha" data-jogador="${esc(p.name)}">
       ${fotoJogador(p)}
-      <span class="info"><b>${esc(p.name)}</b><small>${esc(p.position)}${p.jersey?' · nº '+esc(p.jersey):''}</small></span></button>`;
+      <span class="info"><b>${esc(p.name)}</b><small>${esc(p.position)}${p.jersey?' · nº '+esc(p.jersey):''}</small></span>
+      ${!r.provavel&&p.stats?`<span class="nota">${fmt1(notaJogador(p.stats))}</span>`:''}</button>`;
     if(r.provavel){
-      // oficial não saiu: elenco agrupado por posição, nunca bloco vazio
-      const grupos=[['Goleiros',/^(G|GK)$/],['Defensores',/^(D|DF)$/],['Meias',/^(M|MF)$/],['Atacantes',/^(F|FW|A)$/]];
+      const grupos=[['Goleiros','G'],['Defensores','D'],['Meias','M'],['Atacantes','F']];
       const usados=new Set();let corpo='<div class="separador">Escalação oficial ainda não saiu — elenco do time</div>';
-      for(const [rotulo,re] of grupos){
-        const ps=r.roster.filter(p=>re.test(p.position));
+      for(const [rotulo,g] of grupos){
+        const ps=r.roster.filter(p=>p.grupo===g);
         ps.forEach(p=>usados.add(p.id));
         if(ps.length)corpo+=`<div class="separador">${rotulo}</div>`+ps.map(linha).join('');
       }
@@ -650,13 +740,14 @@ function htmlEscalacao(d){
       html+=bloco('esc'+i,`${nome} · provável`,corpo);
     }else{
       const titulares=r.roster.filter(p=>p.starter), banco=r.roster.filter(p=>!p.starter);
+      // com campinho, lista só o banco (igual ao interno)
       html+=bloco('esc'+i,`${nome}${r.formation?' · '+r.formation:''}`,
-        (titulares.length?campinhoEscalacao(titulares,r.formation)+titulares.map(linha).join(''):'')+
+        (oficiais?'':titulares.map(linha).join(''))+
         (banco.length?`<div class="separador">Banco</div>`+banco.map(linha).join(''):'')+
         (!titulares.length&&!banco.length?'<div class="vazio">Sem jogadores.</div>':''));
     }
   });
-  if(!html){ // esportes de quadra: boxscore
+  if(!html){
     (d.players||[]).forEach((t,i)=>{
       const g=t.groups[0];if(!g)return;
       html+=bloco('esc'+i,times[i]?times[i].name:'Time',g.athletes.map(a=>
@@ -719,73 +810,118 @@ async function htmlAnalise(d){
   const projLinha=(rotulo,esperado,atual)=>{
     const bateu=atual>=esperado;
     const cls=fim?(bateu?'bateu':'nao-bateu'):(bateu?'bateu':'');
-    const selo=bateu?'✓ bateu':fim?'✕ não bateu':`faltam ${(esperado-atual).toFixed(1)}`;
+    const selo=bateu?'✓ bateu':fim?'✕ não bateu':`faltam ${fmt1(esperado-atual)}`;
     return `<div class="proj ${cls}"><div class="cab"><span>${esc(rotulo)}</span>
-      <span>${esperado.toFixed(1)} · ${selo}</span></div>
-      <div class="base">agora: ${atual} · faixa provável ${(esperado*0.7).toFixed(1)}–${(esperado*1.3).toFixed(1)}</div>
+      <span>${fmt1(esperado)} · ${selo}</span></div>
+      <div class="base">agora: ${atual} · faixa provável ${fmt1(esperado*0.7)}–${fmt1(esperado*1.3)}</div>
       <div class="progresso"><i style="width:${Math.min(100,esperado?atual/esperado*100:0)}%"></i></div></div>`;
   };
+  const placares=[];
+  {const pois0=(l,k)=>Math.exp(-l)*Math.pow(l,k)/[1,1,2,6,24,120,720][k];
+   for(let i=0;i<=5;i++)for(let j=0;j<=5;j++)placares.push([pois0(expH,i)*pois0(expA,j),i,j]);
+   placares.sort((a,b)=>b[0]-a[0]);}
+  const placaresHtml=`<div style="padding:14px;text-align:center">Placares mais prováveis: <b>${
+    placares.slice(0,3).map(([pr,i,j])=>`${esc(m.home.abbr||m.home.name)} ${i} × ${j} ${esc(m.away.abbr||m.away.name)} (${Math.round(pr*100)}%)`).join(' · ')}</b></div>`;
   const basico=bloco('analise-basica','Análise do confronto',
-    `<div class="linha-info"><span>Favorito</span><b>${esc(fav)} (${conf}% de confiança)</b></div>
-     <div class="linha-info"><span>${esc(m.home.name)} — últimos jogos</span><b>${forma(rh)}</b></div>
-     <div class="linha-info"><span>${esc(m.away.name)} — últimos jogos</span><b>${forma(ra)}</b></div>
-     <div class="linha-info"><span>Placar provável</span><b>${Math.round(expH)} × ${Math.round(expA)}</b></div>`);
-  const completo=premium
-    ? bloco('projecoes','Projeções estatísticas',
-        projLinha(`Total de ${unidade}`,total,atualTotal)+
-        projLinha(`${m.home.name} — ${unidade}`,expH,atualH)+
-        projLinha(`${m.away.name} — ${unidade}`,expA,atualA))
-    : bloco('projecoes','Projeções estatísticas',
-        cadeadoHtml('Faixa provável, confiança detalhada e acompanhamento verde/vermelho são do Premium.'));
-  return basico+completo;
+    `<div style="padding:14px 14px 4px"><div class="favorito">Favorito pelos números: <span>${esc(fav)}</span></div>
+     <div class="barra-prob" id="barra-prob"></div>
+     <div class="expectativa">Expectativa de ${unidade}: <b>${esc(m.home.abbr||'')} ${fmt1(expH)} × ${fmt1(expA)} ${esc(m.away.abbr||'')}</b> · total ≈ ${fmt1(total)} ${unidade}</div>
+     ${premium?`<div class="pills-premium"><span>Faixa provável total ${fmt1(total*0.7)}–${fmt1(total*1.3)}</span><span>Confiança ${conf>=75?'alta':conf>=60?'média':'baixa'} · ${conf}%</span></div>`
+       :`<div class="pill-cadeado">🔒 Faixa provável e confiança no Premium</div>`}
+    </div>`);
+  // probabilidades (Poisson sobre os gols esperados)
+  const pois=(l,k)=>Math.exp(-l)*Math.pow(l,k)/[1,1,2,6,24,120,720,5040,40320][k];
+  let pH=0,pE=0,pA=0;
+  for(let i=0;i<=8;i++)for(let j=0;j<=8;j++){const pr=pois(expH,i)*pois(expA,j);
+    if(i>j)pH+=pr;else if(i<j)pA+=pr;else pE+=pr;}
+  const pct=x=>Math.round(x*100)+'%';
+  const probabilidades=`<span style="flex:${Math.max(pH,.09)}" class="bp-h">${esc(m.home.abbr||m.home.name)} ${pct(pH)}</span>
+       <span style="flex:${Math.max(pE,.09)}" class="bp-e">Empate ${pct(pE)}</span>
+       <span style="flex:${Math.max(pA,.09)}" class="bp-a">${esc(m.away.abbr||m.away.name)} ${pct(pA)}</span>`;
+  // momentum: lances dos últimos 10 minutos por time
+  let momentum='';
+  if(m.state==='in'&&m.sport==='futebol'){
+    const agora=parseInt(m.clock)||0;
+    const recentes=(d.plays||[]).filter(p=>{const mm=parseInt(p.clock);return !isNaN(mm)&&mm>agora-10;});
+    const mh=recentes.filter(p=>p.teamId===String(m.home.id)).length;
+    const ma=recentes.filter(p=>p.teamId===String(m.away.id)).length;
+    const tot=mh+ma||1;
+    momentum=bloco('momentum','Momentum · últimos 10 min',
+      `<div class="stat-linha"><div class="stat-nums"><span>${esc(m.home.name)}</span><span>${esc(m.away.name)}</span></div>
+       <div class="barra"><i style="width:${mh/tot*100}%"></i><b style="width:${ma/tot*100}%"></b></div></div>`);
+  }
+  const melhores=(m.state!=='pre')?bloco('melhores','Melhores jogadores da partida',htmlDestaques(d)):'';
+  return basico.replace('id="barra-prob"></div>','id="barra-prob">'+probabilidades+'</div>')+momentum+completo+melhores;
+}
+const ESTATISTICAS_OBJETIVO={futebol:['Gols','Escanteios','Cartões','Chutes','Chutes no gol'],
+  basquete:['Pontos','Rebotes','Assistências','Bolas de 3'],default:['Pontos']};
+function valorAtualObjetivo(d,o){
+  const m=d.match;
+  if(!o.estatistica||/gols|pontos/i.test(o.estatistica))
+    return o.escopo==='total'?(m.home.score||0)+(m.away.score||0):o.escopo==='home'?(m.home.score||0):(m.away.score||0);
+  const [a,b]=d.stats||[];
+  const busca=(t)=>{const st=(t&&t.stats||[]).find(x=>x.label.toLowerCase().startsWith(o.estatistica.toLowerCase().slice(0,6)));
+    return st?parseFloat(String(st.value).replace(',','.'))||0:0;};
+  return o.escopo==='total'?busca(a)+busca(b):o.escopo==='home'?busca(a):busca(b);
 }
 function htmlObjetivos(d,unidade){
   const m=d.match;const lista=objetivos[m.id]||[];
-  const atual={total:(m.home.score||0)+(m.away.score||0),home:m.home.score||0,away:m.away.score||0};
   const linhas=lista.map((o,i)=>{
-    const agora=atual[o.escopo]||0;const bateu=agora>=o.alvo;const fim=m.state==='post';
+    const agora=valorAtualObjetivo(d,o);const bateu=agora>=o.alvo;const fim=m.state==='post';
     return `<div class="proj ${bateu?'bateu':fim?'nao-bateu':''}"><div class="cab">
-      <span>${esc(o.rotulo)}: ${o.alvo}</span><span>${bateu?'✓ bateu':fim?'✕ não bateu':'faltam '+(o.alvo-agora)}</span></div>
+      <span>${esc(o.estatistica||unidade)} · ${esc(o.rotulo)}: ${o.alvo}</span><span>${bateu?'✓ bateu':fim?'✕ não bateu':'faltam '+(o.alvo-agora)}</span></div>
       <div class="progresso"><i style="width:${Math.min(100,agora/o.alvo*100)}%"></i></div>
       <button data-del-obj="${i}" style="color:var(--mut);font-size:12px;margin-top:6px">remover</button></div>`;
   }).join('');
   const podeCriar=premium||lista.length<1;
-  return bloco('objetivos','Meu objetivo nesta partida',linhas+`<div class="objetivo">
-    ${podeCriar?`<div class="row">
-      <div class="seletor" id="obj-escopo" data-valor="total">
-        <button type="button" class="seletor-btn"><span>Partida toda</span><i>▾</i></button>
-        <div class="seletor-menu" hidden>
-          <button type="button" data-valor="total" class="ativo">Partida toda</button>
-          <button type="button" data-valor="home">${esc(m.home.name)}</button>
-          <button type="button" data-valor="away">${esc(m.away.name)}</button>
-        </div>
+  const stats=ESTATISTICAS_OBJETIVO[m.sport]||ESTATISTICAS_OBJETIVO.default;
+  const aberto=store.get('objetivoAberto',true);
+  const form=podeCriar?`<div class="objetivo-form">
+      <label>ESTATÍSTICA</label>
+      <div class="seletor" id="obj-estatistica" data-valor="${esc(stats[0])}">
+        <button type="button" class="seletor-btn"><span>${esc(stats[0])}</span><i>▾</i></button>
+        <div class="seletor-menu" hidden>${stats.map((x,i)=>`<button type="button" data-valor="${esc(x)}" class="${i===0?'ativo':''}">${esc(x)}</button>`).join('')}</div>
       </div>
-      <input id="obj-alvo" type="number" min="1" placeholder="Meta de ${esc(unidade)}" style="width:130px">
-      <button class="btn-verde" id="obj-add">Adicionar</button></div>`
-    :cadeadoHtml('No grátis é 1 objetivo por partida. Premium é ilimitado.')}
-  </div>`);
+      <div class="segmentado" id="obj-escopo">
+        <button type="button" data-valor="total" class="ativo">Jogo todo</button>
+        <button type="button" data-valor="home">${esc(m.home.abbr||m.home.name)}</button>
+        <button type="button" data-valor="away">${esc(m.away.abbr||m.away.name)}</button>
+      </div>
+      <label>NÚMERO-OBJETIVO</label>
+      <div class="row"><input id="obj-alvo" type="number" min="1" placeholder="Ex.: 3">
+      <button class="btn-verde" id="obj-add">Acompanhar</button></div></div>`
+    :cadeadoHtml('No grátis é 1 objetivo por partida. Premium é ilimitado.');
+  return `<section class="bloco"><div class="bloco-cab"><span>Meu objetivo nesta partida</span>
+    <span><button class="btn-fechar-obj" id="obj-toggle">${aberto?'Fechar':'+ Objetivo'}</button>
+    <button class="setinha" data-recolher="objetivos" aria-label="Minimizar">${recolhidos.objetivos?'⌄':'⌃'}</button></span></div>
+    ${recolhidos.objetivos?'':`<div class="cartao">${linhas}${aberto?form:''}</div>`}</section>`;
+}
+function ligarSeletor(sel){
+  if(!sel)return;
+  const btn=sel.querySelector('.seletor-btn'),menu=sel.querySelector('.seletor-menu');
+  btn.onclick=e=>{e.stopPropagation();menu.hidden=!menu.hidden;sel.classList.toggle('aberto',!menu.hidden);};
+  menu.querySelectorAll('button').forEach(o=>o.onclick=()=>{
+    sel.dataset.valor=o.dataset.valor;btn.querySelector('span').textContent=o.textContent;
+    menu.querySelectorAll('button').forEach(x=>x.classList.toggle('ativo',x===o));
+    menu.hidden=true;sel.classList.remove('aberto');});
 }
 function ligarObjetivos(d){
   const m=d.match;
   document.querySelectorAll('[data-del-obj]').forEach(b=>b.onclick=()=>{
     objetivos[m.id].splice(Number(b.dataset.delObj),1);store.set('objetivos',objetivos);desenharPartida();});
-  const sel=$('#obj-escopo');
-  if(sel){
-    const btn=sel.querySelector('.seletor-btn'),menu=sel.querySelector('.seletor-menu');
-    btn.onclick=e=>{e.stopPropagation();menu.hidden=!menu.hidden;sel.classList.toggle('aberto',!menu.hidden);};
-    menu.querySelectorAll('button').forEach(o=>o.onclick=()=>{
-      sel.dataset.valor=o.dataset.valor;
-      btn.querySelector('span').textContent=o.textContent;
-      menu.querySelectorAll('button').forEach(x=>x.classList.toggle('ativo',x===o));
-      menu.hidden=true;sel.classList.remove('aberto');});
-    document.addEventListener('click',()=>{menu.hidden=true;sel.classList.remove('aberto');},{once:true});
-  }
+  const tog=$('#obj-toggle');
+  if(tog)tog.onclick=()=>{store.set('objetivoAberto',!store.get('objetivoAberto',true));desenharPartida();};
+  ligarSeletor($('#obj-estatistica'));
+  let escopo='total';
+  document.querySelectorAll('#obj-escopo button').forEach(b=>b.onclick=()=>{
+    escopo=b.dataset.valor;
+    document.querySelectorAll('#obj-escopo button').forEach(x=>x.classList.toggle('ativo',x===b));});
   const add=$('#obj-add');if(!add)return;
   add.onclick=()=>{
     const alvo=Number($('#obj-alvo').value);if(!alvo)return;
-    const escopo=sel?sel.dataset.valor:'total';
-    const rotulo=escopo==='total'?'Total':escopo==='home'?m.home.name:m.away.name;
-    (objetivos[m.id]=objetivos[m.id]||[]).push({rotulo,alvo,escopo});
+    const estatistica=$('#obj-estatistica').dataset.valor;
+    const rotulo=escopo==='total'?'Jogo todo':escopo==='home'?m.home.name:m.away.name;
+    (objetivos[m.id]=objetivos[m.id]||[]).push({rotulo,alvo,escopo,estatistica});
     store.set('objetivos',objetivos);desenharPartida();
   };
 }
@@ -825,7 +961,7 @@ async function telaClube(){
       c.innerHTML=bloco('valores','Valores',valores)+
         bloco('elenco',`Elenco (${d.roster.length})`,d.roster.length?d.roster.map(p=>
           `<button class="jogador-linha" data-jogador="${esc(p.name)}">
-           ${p.headshot?`<img src="${esc(p.headshot)}" alt="">`:`<span class="sem-foto">${esc(p.jersey||'?')}</span>`}
+           ${fotoJogador(p)}
            <span class="info"><b>${esc(p.name)}</b><small>${esc(p.position)}${p.age?' · '+p.age+' anos':''}${p.height?' · '+esc(p.height):''}${p.weight?' · '+esc(p.weight):''}</small></span>
            ${p.salary&&premium?`<span class="num" style="font-size:14px">${esc(p.salary)}</span>`:''}</button>`).join('')
           :'<div class="vazio">Elenco ainda não disponível.</div>');
