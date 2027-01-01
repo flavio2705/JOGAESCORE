@@ -1,1 +1,1 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json","functions":{"index.js":{"includeFiles":"{index.html,app.js,style.css,manifest.webmanifest,sw.js,icon-192.png,icon-512.png}","maxDuration":30}}}
+{"builds":[{"config":{"includeFiles":["index.html","app.js","style.css","manifest.webmanifest","sw.js","icon-192.png","icon-512.png","conta.js"]},"src":"index.js","use":"@vercel/node"}],"routes":[{"dest":"index.js","src":"/(.*)"}],"version":2}
