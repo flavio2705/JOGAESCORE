@@ -278,15 +278,19 @@ async function telaJogos(){
     <button id="dia-prox">›</button></div>
     <div class="filtros">${[['todos','Todos'],['aovivo','Ao vivo'],['porhora','Por hora']]
       .map(([v,l])=>`<button data-filtro="${v}" class="${S.filtro===v?'ativo':''}">${l}</button>`).join('')}</div>
-    <div id="lista-jogos"><div class="carregando">Buscando jogos…</div></div>`;
+    <div id="lista-jogos">${cacheCliente.listaHtml&&cacheCliente.listaChave===S.sport+'|'+S.date+'|'+S.filtro
+      ?cacheCliente.listaHtml:'<div class="carregando">Buscando jogos…</div>'}</div>`;
   const mudaDia=n=>{const d=new Date(S.date+'T12:00:00');d.setDate(d.getDate()+n);
     S.date=d.toLocaleDateString('en-CA');salvar();telaJogos();};
   $('#dia-ant').onclick=()=>mudaDia(-1);$('#dia-prox').onclick=()=>mudaDia(1);
   document.querySelectorAll('[data-filtro]').forEach(b=>b.onclick=()=>{S.filtro=b.dataset.filtro;salvar();telaJogos();});
+  if(cacheCliente.listaHtml&&cacheCliente.listaChave===S.sport+'|'+S.date+'|'+S.filtro)ligarJogos($('#lista-jogos'));
   await atualizarJogos();
 }
+let buscandoJogos=false;
 async function atualizarJogos(){
-  const el=$('#lista-jogos');if(!el)return;
+  const el=$('#lista-jogos');if(!el||buscandoJogos)return; // sem buscas sobrepostas fora de ordem
+  buscandoJogos=true;
   try{
     const {matches}=await api(`/api/matches?sport=${S.sport}&date=${S.date}`);
     $('#atualizado').textContent='atualizado '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
@@ -294,13 +298,20 @@ async function atualizarJogos(){
     let lista=matches;
     if(S.filtro==='aovivo')lista=matches.filter(m=>m.state==='in');
     if(S.filtro==='porhora')lista=[...matches].sort((a,b)=>new Date(a.date)-new Date(b.date));
-    if(!lista.length){el.innerHTML='<div class="vazio">Nenhum jogo neste dia neste esporte.</div>';return;}
-    if(S.filtro==='porhora'){el.innerHTML=bloco('porhora','Por hora',lista.map(cartaoJogo).join(''));ligarJogos(el);return;}
-    const grupos=new Map();
-    for(const m of lista){if(!grupos.has(m.leagueName))grupos.set(m.leagueName,[]);grupos.get(m.leagueName).push(m);}
-    el.innerHTML=[...grupos.entries()].map(([nome,ms])=>bloco('liga:'+nome,nome,ms.map(cartaoJogo).join(''))).join('');
-    ligarJogos(el);
-  }catch(e){el.innerHTML='<div class="vazio">Não consegui carregar os jogos. Tentando de novo…</div>';}
+    let html;
+    if(!lista.length)html='<div class="vazio">Nenhum jogo neste dia neste esporte.</div>';
+    else if(S.filtro==='porhora')html=bloco('porhora','Por hora',lista.map(cartaoJogo).join(''));
+    else{
+      const grupos=new Map();
+      for(const m of lista){if(!grupos.has(m.leagueName))grupos.set(m.leagueName,[]);grupos.get(m.leagueName).push(m);}
+      html=[...grupos.entries()].map(([nome,ms])=>bloco('liga:'+nome,nome,ms.map(cartaoJogo).join(''))).join('');
+    }
+    if(html!==el.innerHTML){el.innerHTML=html;ligarJogos(el);} // igual = não redesenha, não pisca
+    cacheCliente.listaHtml=html;cacheCliente.listaChave=S.sport+'|'+S.date+'|'+S.filtro;
+  }catch(e){
+    if(!cacheCliente.listaHtml)el.innerHTML='<div class="vazio">Não consegui carregar os jogos. Tentando de novo…</div>';
+    // com lista na tela: mantém a última boa, atualiza por trás na próxima
+  }finally{buscandoJogos=false;}
 }
 function ligarJogos(raiz){
   raiz.querySelectorAll('[data-jogo]').forEach(b=>{b.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();b.click();}};b.onclick=e=>{
@@ -387,30 +398,40 @@ function telaBusca(){
 }
 
 /* ---------- partida ---------- */
-let partidaAtual=null;
+let partidaAtual=null, buscandoPartida=false, assinaturaPartida='';
 async function telaPartida(){
   const app=$('#app');const {sport,league,id}=S.match;
-  if(!partidaAtual||partidaAtual.match.id!==id)
-    app.innerHTML='<div class="carregando">Abrindo a partida…</div>';
+  if(buscandoPartida)return;
+  if(!partidaAtual||partidaAtual.match.id!==id){
+    app.innerHTML='<div class="carregando">Abrindo a partida…</div>';assinaturaPartida='';}
+  buscandoPartida=true;
   try{
-    partidaAtual=await api(`/api/match?sport=${sport}&league=${league}&id=${id}`);
-    desenharPartida();
-  }catch(e){app.innerHTML='<div class="vazio">Não consegui abrir a partida. <button class="btn-verde" onclick="render()">Tentar de novo</button></div>';}
+    const nova=await api(`/api/match?sport=${sport}&league=${league}&id=${id}`);
+    const m=nova.match;
+    const sig=[m.id,m.state,m.clock,m.home.score,m.away.score,(nova.plays||[]).length,
+      (nova.plays&&nova.plays[0]&&nova.plays[0].id)||'',
+      (nova.rosters||[]).map(r=>r.roster.length).join(',')].join('|');
+    partidaAtual=nova;
+    if(sig!==assinaturaPartida||!$('#partida-conteudo')){assinaturaPartida=sig;desenharPartida();}
+  }catch(e){
+    if(!partidaAtual||partidaAtual.match.id!==id)
+      app.innerHTML='<div class="vazio">Não consegui abrir a partida. <button class="btn-verde" onclick="render()">Tentar de novo</button></div>';
+  }finally{buscandoPartida=false;}
 }
 function desenharPartida(){
   const d=partidaAtual,m=d.match;const vivo=m.state==='in',fim=m.state==='post';
-  const tabs=[['resumo','Resumo'],['aovivo','Ao vivo'],['stats','Estatísticas'],['escalacao','Escalações'],['analise','Análise'],['noticias','Notícias']];
+  const tabs=[['resumo','Resumo'],['aovivo','Ao vivo'],['stats','Estatísticas'],['escalacao','Escalações'],['confronto','Confronto'],['analise','Análise'],['noticias','Notícias']];
   $('#app').innerHTML=`
     <button class="voltar" onclick="history.back()">‹ Voltar</button>
     ${bloco('placar','Partida',`<div class="placar-topo">
       <div class="liga">${esc(m.leagueName||m.league)}</div>
       <div class="placar-times">
         <div class="lado"><button data-clube='${esc(JSON.stringify({sport:m.sport,league:m.league,id:m.home.id,name:m.home.name}))}'>
-          ${m.home.logo?`<img src="${esc(m.home.logo)}" alt="">`:''}<div class="nome">${esc(m.home.name)}</div></button></div>
+          ${m.home.logo?`<img src="${esc(m.home.logo)}" alt="" onerror="this.outerHTML='<span class=sem-escudo-grande>${esc((m.home.name||'?')[0])}</span>'">`:`<span class="sem-escudo-grande">${esc((m.home.name||'?')[0])}</span>`}<div class="nome">${esc(m.home.name)}</div></button></div>
         <div><div class="placar-grande">${m.home.score==null?'–':m.home.score} × ${m.away.score==null?'–':m.away.score}</div>
         <div class="status-jogo">${vivo?`<span class="vivo">● AO VIVO ${esc(m.clock)}</span>`:fim?'Encerrado':hora(m.date)}</div></div>
         <div class="lado"><button data-clube='${esc(JSON.stringify({sport:m.sport,league:m.league,id:m.away.id,name:m.away.name}))}'>
-          ${m.away.logo?`<img src="${esc(m.away.logo)}" alt="">`:''}<div class="nome">${esc(m.away.name)}</div></button></div>
+          ${m.away.logo?`<img src="${esc(m.away.logo)}" alt="" onerror="this.outerHTML='<span class=sem-escudo-grande>${esc((m.away.name||'?')[0])}</span>'">`:`<span class="sem-escudo-grande">${esc((m.away.name||'?')[0])}</span>`}<div class="nome">${esc(m.away.name)}</div></button></div>
       </div></div>`)}
     <div class="mini-aba">${tabs.map(([v,l])=>`<button data-mtab="${v}" class="${S.matchTab===v?'ativo':''}">${l}</button>`).join('')}</div>
     <div id="partida-conteudo"></div>`;
@@ -422,9 +443,11 @@ function desenharPartida(){
   else if(S.matchTab==='stats')c.innerHTML=htmlStats(d);
   else if(S.matchTab==='escalacao')c.innerHTML=htmlEscalacao(d);
   else if(S.matchTab==='noticias')c.innerHTML=htmlNoticias(d.news);
+  else if(S.matchTab==='confronto'){c.innerHTML='<div class="carregando">Buscando confronto…</div>';
+    htmlConfronto(d).then(h=>{if(S.view==='partida'&&S.matchTab==='confronto'){c.innerHTML=h;ligarJogadores(c,d);}});}
   else if(S.matchTab==='analise'){c.innerHTML='<div class="carregando">Calculando projeções…</div>';htmlAnalise(d).then(h=>{if(S.view==='partida'&&S.matchTab==='analise')c.innerHTML=h;ligarObjetivos(d);});}
   ligarLances(c);ligarJogadores(c,d);
-  if(S.matchTab==='resumo')buscarTransmissao(d);
+  if(S.matchTab==='resumo'){buscarTransmissao(d);buscarForma(d);}
 }
 function htmlResumo(d){
   const m=d.match;
@@ -436,8 +459,37 @@ function htmlResumo(d){
   const desfalques=(d.injuries||[]).flatMap(t=>t.list.map(i=>
     `<div class="linha-info"><span>${esc(t.team)}</span><b>${esc(i.player)} — ${esc(i.status)}</b></div>`)).join('');
   return bloco('info','Informações do jogo',info)+
+    bloco('forma','Últimos jogos','<div id="forma-recente"><div class="vazio">Buscando…</div></div>')+
     (desfalques?bloco('desfalques','Lesionados e desfalques',desfalques):'')+
     bloco('destaques','Destaques',htmlDestaques(d));
+}
+async function recentesDosDois(d){
+  const m=d.match;
+  const [rh,ra]=await Promise.all([
+    api(`/api/recent?sport=${m.sport}&league=${m.league}&team=${m.home.id}&name=${encodeURIComponent(m.home.name)}`).then(x=>x.recent).catch(()=>[]),
+    api(`/api/recent?sport=${m.sport}&league=${m.league}&team=${m.away.id}&name=${encodeURIComponent(m.away.name)}`).then(x=>x.recent).catch(()=>[])]);
+  return [rh,ra];
+}
+function linhaForma(nome,rows){
+  return `<div class="linha-info"><span>${esc(nome)}</span><b><span class="forma">${
+    rows.slice(-5).map(r=>`<i class="${r.result}" title="${esc(r.opp)} ${r.gf}x${r.ga}">${r.result}</i>`).join('')||'—'}</span></b></div>`+
+    rows.slice(-5).reverse().map(r=>`<div class="linha-info"><span>${r.home?'Casa':'Fora'} · ${esc(r.opp)}</span><b>${r.gf} × ${r.ga}</b></div>`).join('');
+}
+async function buscarForma(d){
+  const el=$('#forma-recente');if(!el)return;
+  const [rh,ra]=await recentesDosDois(d);
+  const el2=$('#forma-recente');if(!el2)return;
+  el2.innerHTML=linhaForma(d.match.home.name,rh)+linhaForma(d.match.away.name,ra);
+}
+async function htmlConfronto(d){
+  const m=d.match;const [rh,ra]=await recentesDosDois(d);
+  const diretos=rh.filter(r=>r.oppId===String(m.away.id));
+  const h2h=diretos.length?diretos.slice(-8).reverse().map(r=>
+    `<div class="linha-info"><span>${new Date(r.date).toLocaleDateString('pt-BR')} · ${r.home?esc(m.home.name):esc(m.away.name)} em casa</span><b>${r.home?r.gf+' × '+r.ga:r.ga+' × '+r.gf}</b></div>`).join('')
+    :'<div class="vazio">Sem confronto direto recente na fonte.</div>';
+  return bloco('h2h',`Confronto direto · ${m.home.name} × ${m.away.name}`,h2h)+
+    bloco('forma-h','Últimos jogos · '+m.home.name,linhaForma(m.home.name,rh))+
+    bloco('forma-a','Últimos jogos · '+m.away.name,linhaForma(m.away.name,ra));
 }
 async function buscarTransmissao(d){
   const el=$('#transmissao');if(!el)return;
@@ -508,25 +560,68 @@ function htmlStats(d){
       <div class="barra"><i style="width:${va/tot*100}%"></i><b style="width:${vb/tot*100}%"></b></div></div>`;}).join('');
   return bloco('stats',`Estatísticas · ${d.match.home.name} × ${d.match.away.name}`,linhas||'<div class="vazio">Sem estatísticas comparáveis.</div>');
 }
+function fotoJogador(p){
+  const ini=esc((p.name||'?').trim().split(/\s+/).map(x=>x[0]).slice(0,2).join('').toUpperCase());
+  return p.headshot?`<img src="${esc(p.headshot)}" alt="" loading="lazy" onerror="this.outerHTML='<span class=sem-foto>${ini}</span>'">`
+    :`<span class="sem-foto">${esc(p.jersey||ini)}</span>`;
+}
+function campinhoEscalacao(titulares,formacao){
+  // titulares desenhados no campo, igual ao app de dentro
+  const linhasForm=(formacao||'').split('-').map(Number).filter(n=>n>0);
+  const goleiro=titulares.filter(p=>/^(G|GK)$/.test(p.position));
+  const resto=titulares.filter(p=>!/^(G|GK)$/.test(p.position));
+  let linhas;
+  if(linhasForm.length&&linhasForm.reduce((a,b)=>a+b,0)===resto.length){
+    linhas=[];let i=0;
+    for(const n of linhasForm){linhas.push(resto.slice(i,i+n));i+=n;}
+  }else{
+    const porPos={D:[],M:[],F:[],X:[]};
+    for(const p of resto)porPos[/^(D|DF)$/.test(p.position)?'D':/^(M|MF)$/.test(p.position)?'M':/^(F|FW|A)$/.test(p.position)?'F':'X'].push(p);
+    linhas=[porPos.D,porPos.M.concat(porPos.X),porPos.F].filter(l=>l.length);
+  }
+  const todas=[goleiro,...linhas].filter(l=>l.length);
+  const ponto=p=>`<button class="ponto-campo" data-jogador="${esc(p.name)}" title="${esc(p.name)}">
+    ${fotoJogador(p)}<small>${esc(p.name.split(/\s+/).slice(-1)[0])}</small></button>`;
+  return `<div class="campo-escalacao">${todas.map(l=>
+    `<div class="linha-campo">${l.map(ponto).join('')}</div>`).join('')}</div>`;
+}
 function htmlEscalacao(d){
-  if(!(d.rosters||[]).length&&!(d.players||[]).length)
-    return bloco('esc','Escalações','<div class="vazio">Escalação ainda não divulgada na fonte.</div>');
-  let html='';
   const times=[d.match.home,d.match.away];
+  const temJogadores=(d.rosters||[]).some(r=>r.roster&&r.roster.length)||(d.players||[]).length;
+  if(!temJogadores)
+    return bloco('esc','Escalações','<div class="vazio">Escalação e elenco ainda não disponíveis na fonte.</div>');
+  let html='';
   (d.rosters||[]).forEach((r,i)=>{
-    const titulares=r.roster.filter(p=>p.starter), banco=r.roster.filter(p=>!p.starter);
+    const nome=times[i]?times[i].name:'Time';
     const linha=p=>`<button class="jogador-linha" data-jogador="${esc(p.name)}">
-      ${p.headshot?`<img src="${esc(p.headshot)}" alt="">`:`<span class="sem-foto">${esc(p.jersey||'?')}</span>`}
+      ${fotoJogador(p)}
       <span class="info"><b>${esc(p.name)}</b><small>${esc(p.position)}${p.jersey?' · nº '+esc(p.jersey):''}</small></span></button>`;
-    html+=bloco('esc'+i,`${times[i]?times[i].name:'Time'}${r.formation?' · '+r.formation:''}`,
-      titulares.map(linha).join('')+(banco.length?`<div class="separador">Banco</div>`+banco.map(linha).join(''):''));
+    if(r.provavel){
+      // oficial não saiu: elenco agrupado por posição, nunca bloco vazio
+      const grupos=[['Goleiros',/^(G|GK)$/],['Defensores',/^(D|DF)$/],['Meias',/^(M|MF)$/],['Atacantes',/^(F|FW|A)$/]];
+      const usados=new Set();let corpo='<div class="separador">Escalação oficial ainda não saiu — elenco do time</div>';
+      for(const [rotulo,re] of grupos){
+        const ps=r.roster.filter(p=>re.test(p.position));
+        ps.forEach(p=>usados.add(p.id));
+        if(ps.length)corpo+=`<div class="separador">${rotulo}</div>`+ps.map(linha).join('');
+      }
+      const outros=r.roster.filter(p=>!usados.has(p.id));
+      if(outros.length)corpo+='<div class="separador">Outros</div>'+outros.map(linha).join('');
+      html+=bloco('esc'+i,`${nome} · provável`,corpo);
+    }else{
+      const titulares=r.roster.filter(p=>p.starter), banco=r.roster.filter(p=>!p.starter);
+      html+=bloco('esc'+i,`${nome}${r.formation?' · '+r.formation:''}`,
+        (titulares.length?campinhoEscalacao(titulares,r.formation)+titulares.map(linha).join(''):'')+
+        (banco.length?`<div class="separador">Banco</div>`+banco.map(linha).join(''):'')+
+        (!titulares.length&&!banco.length?'<div class="vazio">Sem jogadores na fonte.</div>':''));
+    }
   });
   if(!html){ // esportes de quadra: boxscore
     (d.players||[]).forEach((t,i)=>{
       const g=t.groups[0];if(!g)return;
       html+=bloco('esc'+i,times[i]?times[i].name:'Time',g.athletes.map(a=>
         `<button class="jogador-linha" data-jogador="${esc(a.name)}" data-stats='${esc(JSON.stringify(g.labels.map((l,j)=>({l,v:a.stats[j]}))))}'>
-        ${a.headshot?`<img src="${esc(a.headshot)}" alt="">`:'<span class="sem-foto">★</span>'}
+        ${fotoJogador(a)}
         <span class="info"><b>${esc(a.name)}</b><small>${esc(a.position)}${a.starter?' · titular':''}</small></span>
         <span class="num">${esc(a.stats[0]||'')}</span></button>`).join(''));
     });
@@ -559,15 +654,25 @@ function media(rows,campo,pesoRecencia=true){
 }
 async function htmlAnalise(d){
   const m=d.match;
-  const [rh,ra]=await Promise.all([
-    api(`/api/recent?sport=${m.sport}&league=${m.league}&team=${m.home.id}`).then(x=>x.recent).catch(()=>[]),
-    api(`/api/recent?sport=${m.sport}&league=${m.league}&team=${m.away.id}`).then(x=>x.recent).catch(()=>[])]);
-  const unidade=m.sport==='futebol'?'gols':m.sport==='basquete'?'pontos':'pontos';
-  const expH=(media(rh,'gf')+media(ra,'ga'))/2, expA=(media(ra,'gf')+media(rh,'ga'))/2;
+  const [rh,ra]=await recentesDosDois(d);
+  const unidade=m.sport==='futebol'?'gols':'pontos';
+  /* Análise nunca vazia: amostra pequena é puxada pra média típica do
+     esporte (não inventa forma), e o que foi achado sempre aparece. */
+  const BASE={futebol:1.35,basquete:112,'futebol-americano':24,hoquei:3.1,beisebol:4.5,
+    handebol:29,volei:22,rugby:24,tenis:12};
+  const base=BASE[m.sport]||1.35;
+  const ajusta=(rows,campo)=>{
+    if(!rows.length)return base;
+    const peso=Math.min(1,rows.length/8); // 8+ jogos: média cheia; menos: mistura com a base
+    return media(rows,campo)*peso+base*(1-peso);
+  };
+  const expH=(ajusta(rh,'gf')+ajusta(ra,'ga'))/2, expA=(ajusta(ra,'gf')+ajusta(rh,'ga'))/2;
   const total=expH+expA;
   const fav=expH>expA?m.home.name:expA>expH?m.away.name:'Equilíbrio';
-  const conf=Math.min(92,Math.round(50+Math.abs(expH-expA)*18));
-  const forma=rows=>`<span class="forma">${rows.slice(-5).map(r=>`<i class="${r.result}">${r.result}</i>`).join('')}</span>`;
+  const amostra=Math.min(rh.length,ra.length);
+  const conf=Math.min(92,Math.round((50+Math.abs(expH-expA)*(m.sport==='futebol'?18:2.2))*(amostra>=8?1:amostra>=4?.92:.85)));
+  const fontes=[...new Set([...rh,...ra].map(r=>r.fonte).filter(Boolean))];
+  const forma=rows=>rows.length?`<span class="forma">${rows.slice(-5).map(r=>`<i class="${r.result}">${r.result}</i>`).join('')}</span>`:'buscando nas fontes…';
   const atualH=m.home.score||0, atualA=m.away.score||0, atualTotal=atualH+atualA;
   const fim=m.state==='post';
   const projLinha=(rotulo,esperado,atual)=>{
@@ -589,7 +694,7 @@ async function htmlAnalise(d){
         projLinha(`Total de ${unidade}`,total,atualTotal)+
         projLinha(`${m.home.name} — ${unidade}`,expH,atualH)+
         projLinha(`${m.away.name} — ${unidade}`,expA,atualA)+
-        `<div class="proj"><div class="base">Base: últimos ${Math.max(rh.length,ra.length)} jogos de cada time, ponderando recência, mando e força do confronto (ataque × defesa). Sem odds, só estatística.</div></div>`)
+        `<div class="proj"><div class="base">Base: ${rh.length} jogos do ${esc(m.home.name)} e ${ra.length} do ${esc(m.away.name)}${fontes.length?' ('+fontes.join(' + ')+')':''}, ponderando recência, mando e força do confronto (ataque × defesa).${amostra<8?' Amostra curta: média puxada pra típica do esporte.':''} Sem odds, só estatística.</div></div>`)
     : bloco('projecoes','Projeções completas',
         `<div class="cadeado">🔒 Faixa provável, confiança detalhada e acompanhamento verde/vermelho são do Premium.<br>
          <button onclick="document.querySelector('#btn-premium').click()">Ganhar 7 dias grátis</button></div>`);
