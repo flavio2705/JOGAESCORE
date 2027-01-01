@@ -129,11 +129,11 @@ async function getMatches(sport, dateStr){
 const STAT_PT={possessionPct:'Posse de bola (%)',totalShots:'Chutes',shotsOnTarget:'Chutes no gol',
 wonCorners:'Escanteios',foulsCommitted:'Faltas',yellowCards:'Cartões amarelos',redCards:'Cartões vermelhos',
 offsides:'Impedimentos',saves:'Defesas do goleiro',accuratePasses:'Passes certos',totalPasses:'Passes',
-passPct:'Precisão de passe (%)',shotPct:'Precisão dos chutes (%)',penaltyKickGoals:'Gols de pênalti',
+passPct:'Precisão de passe',shotPct:'Precisão dos chutes',penaltyKickGoals:'Gols de pênalti',
 penaltyKickShots:'Pênaltis batidos',accurateCrosses:'Cruzamentos certos',totalCrosses:'Cruzamentos',
-crossPct:'Precisão dos cruzamentos (%)',accurateLongBalls:'Lançamentos certos',totalLongBalls:'Lançamentos',
-longballPct:'Precisão dos lançamentos (%)',blockedShots:'Chutes bloqueados',effectiveTackles:'Desarmes certos',
-totalTackles:'Desarmes',tacklePct:'Precisão dos desarmes (%)',interceptions:'Interceptações',
+crossPct:'Precisão dos cruzamentos',accurateLongBalls:'Lançamentos certos',totalLongBalls:'Lançamentos',
+longballPct:'Precisão dos lançamentos',blockedShots:'Chutes bloqueados',effectiveTackles:'Desarmes certos',
+totalTackles:'Desarmes',tacklePct:'Precisão dos desarmes',interceptions:'Interceptações',
 effectiveClearance:'Cortes certos',totalClearance:'Cortes',fieldGoalPct:'Aproveitamento de arremessos (%)',
 threePointFieldGoalPct:'Bolas de 3 (%)',freeThrowPct:'Lances livres (%)',totalRebounds:'Rebotes',
 assists:'Assistências',steals:'Roubos de bola',blocks:'Tocos',turnovers:'Erros (turnovers)',
@@ -166,7 +166,14 @@ completionPct:'Passes completos (%)',yardsPerAttempt:'Jardas por tentativa',quar
 receptions:'Recepções',targets:'Alvos',rushingAttempts:'Corridas tentadas',passingAttempts:'Passes tentados',
 completions:'Passes completos',aces:'Aces',doubleFaults:'Duplas faltas',firstServePct:'Primeiro saque (%)',
 breakPointsWon:'Break points vencidos',winners:'Winners',unforcedErrors:'Erros não forçados',
-totalPointsWon:'Pontos vencidos'};
+totalPointsWon:'Pontos vencidos',accurateShots:'Chutes certos',aerialsWon:'Duelos aéreos vencidos',
+battingAverage:'Média de rebatida',bigChanceCreated:'Grandes chances criadas',
+bigChanceMissed:'Grandes chances perdidas',blockedShotsHockey:'Chutes bloqueados',
+duelsWon:'Duelos vencidos',earnedRunAverage:'ERA',earnedRuns:'Corridas merecidas',
+inningsPitched:'Entradas arremessadas',onBasePct:'Chegadas em base (%)',
+penaltyKicksConceded:'Pênaltis cometidos',penaltyKicksWon:'Pênaltis sofridos',
+pitchesThrown:'Arremessos',powerPlaySavePct:'Defesas em power play (%)',
+sluggingPct:'Slugging (%)'};
 const STAT_LABEL_PT={'corner kicks':'Escanteios','possession':'Posse de bola (%)','shots':'Chutes',
 'on goal':'Chutes no gol','on target %':'Precisão dos chutes (%)','penalty goals':'Gols de pênalti',
 'penalty kicks taken':'Pênaltis batidos','accurate passes':'Passes certos','passes':'Passes',
@@ -187,9 +194,17 @@ const STAT_ORDER=['possessionPct','totalShots','shotsOnTarget','blockedShots','w
 function statPt(x){
   const label=STAT_PT[x.name]||STAT_LABEL_PT[String(x.label||'').toLowerCase()]||x.label||x.name;
   let value=x.displayValue;
-  if(/Pct|Percent/.test(x.name||'')||/%/.test(label)){
-    const n=parseFloat(String(value).replace('%','').replace(',','.'));
-    if(!isNaN(n))value=n.toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
+  /* Igual ao app de dentro: a ESPN manda algumas precisões como fração
+     (0.83); na tela isso é 83, nunca 0,8%. */
+  if(/Pct$/.test(x.name||'')){
+    const n=Number(String(value).replace('%','').replace(',','.'));
+    if(Number.isFinite(n)&&n<=1)value=String(Math.round(n*100));
+  }else if(/Percent/.test(x.name||'')||/%/.test(label)){
+    let n=parseFloat(String(value).replace('%','').replace(',','.'));
+    if(!isNaN(n)){
+      if(n<=1)n*=100;
+      value=n.toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
+    }
   }
   return {name:x.name,label,value};
 }
