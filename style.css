@@ -1094,3 +1094,49 @@ table.tabela td.time{max-width:none}
 .bloco-cab .nome-com-logo .escudo-img{width:20px;height:20px}
 /* logo de liga: variante dark da ESPN é branca — fundo branco apagava */
 .liga-logo{background:transparent;padding:0}
+
+/* ================= NOMES INTEIROS + TOPO AO VIVO (v20) =================
+   Nome de time/jogador/liga nunca corta com "...": quebra pra segunda
+   linha quando não cabe numa. Temporada do cabeçalho da tabela idem. */
+.time-linha .nome{white-space:normal;overflow:visible;text-overflow:clip;
+  flex:1;min-width:0;line-height:1.25;overflow-wrap:break-word}
+.time-linha .estrela{flex:none}
+.bloco-cab .liga-nome span:last-child{white-space:normal;overflow:visible;
+  text-overflow:clip;line-height:1.25;overflow-wrap:break-word}
+.liga-nome>span{overflow-wrap:break-word}
+.lance-txt{white-space:normal;overflow:visible;text-overflow:clip;
+  line-height:1.3;overflow-wrap:break-word}
+.ultima-opp{white-space:normal;overflow:visible;text-overflow:clip;
+  line-height:1.3;overflow-wrap:break-word}
+.destaque-linha .info b,.jogador-linha .info b{white-space:normal;
+  overflow:visible;text-overflow:clip;line-height:1.3;overflow-wrap:break-word}
+.tabela-cab .liga-nome{display:flex;flex-wrap:wrap}
+.tabela-cab .liga-nome span:last-child{white-space:normal;overflow:visible;
+  overflow-wrap:break-word;line-height:1.3}
+table.tabela td.time{max-width:none}
+table.tabela .time-nome{white-space:normal;overflow:visible;text-overflow:clip;
+  line-height:1.25;overflow-wrap:break-word;min-width:0}
+table.tabela td.time button{min-width:0}
+@media(max-width:560px){
+  table.tabela th,table.tabela td{padding-left:3px;padding-right:3px}
+  table.tabela td.time button{font-size:13.5px;gap:6px}
+  .ultima-data{width:56px}
+}
+/* jogo futuro fora de hoje: data em cima, hora embaixo */
+.jogo .quando .quando-data{display:block;font-size:11px;font-weight:700;
+  color:var(--txt);text-transform:capitalize;white-space:nowrap}
+.jogo .quando .quando-hora{display:block;font-size:12px;white-space:nowrap}
+/* escudo que já pintou volta sem piscar; o que ainda carrega não vira
+   círculo branco vazio — fica no fundo do cartão até a imagem chegar */
+.escudo-img,.liga-logo{color:transparent}
+.time-linha img:not(.ja-carregada),table.tabela img:not(.ja-carregada),
+.ultima-linha img:not(.ja-carregada){background:var(--card2)}
+/* ponto do topo: rotulado AO VIVO e só com jogo ao vivo (hidden no JS) */
+.ao-vivo-topo[hidden]{display:none!important}
+.ao-vivo-topo{align-items:center;gap:4px}
+.ao-vivo-txt{display:inline;font-size:9px;font-weight:900;letter-spacing:.04em;
+  white-space:nowrap;color:var(--vermelho)}
+@media(max-width:560px){.ao-vivo-txt{display:inline;font-size:9px}}
+@media(max-width:400px){.ao-vivo-txt{font-size:8px;letter-spacing:0}}
+table.tabela td.time button{text-align:left}
+.sem-escudo,.liga-logo-fallback{overflow:hidden}

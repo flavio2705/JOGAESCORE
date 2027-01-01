@@ -1463,9 +1463,21 @@ async function teamRecent(sport,league,teamId,name){
 async function getStandings(sport,league){
   const j=await fetchJson(`https://site.api.espn.com/apis/v2/sports/${SPORTS[sport].espn}/${league}/standings?lang=pt&region=br`,5*60*1000);
   const groups=[];
+  /* ESPN manda o nome do grupo truncado ("Premiership da Inglaterra
+     2026/2"); a abreviação traz a temporada inteira ("2026/2027") */
+  const nomeGrupo=(node,name)=>{
+    let n=name||node.name||'';
+    const abrev=String(node.abbreviation||'');
+    if(/\d{4}\/\d$/.test(n)){
+      const m=abrev.match(/^(\d{4})\/(\d{4})$/);
+      n=m?n.replace(/\d{4}\/\d$/,m[1]+'/'+m[2].slice(2))
+        :n.replace(/(\d{4})\/(\d)$/,(t,y,d)=>y+'/'+String(Number(y)+1).slice(2));
+    }
+    return n;
+  };
   const walk=(node,name)=>{
     if(node.standings&&node.standings.entries){
-      groups.push({name:name||node.name||'', entries:node.standings.entries.map(e=>({
+      groups.push({name:nomeGrupo(node,name), entries:node.standings.entries.map(e=>({
         team:{id:String(e.team.id),name:e.team.displayName,logo:(e.team.logos&&e.team.logos[0]&&e.team.logos[0].href)||''},
         stats:Object.fromEntries((e.stats||[]).map(s=>[s.name,s.displayValue])) }))});
     }

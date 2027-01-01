@@ -21,6 +21,12 @@ let objetivos=store.get('objetivos',{}); // matchId -> [{rotulo,alvo,escopo}]
 let recolhidos=store.get('recolhidos',{});
 let avisos=store.get('avisos',false);
 let cacheCliente={}; let ultimaAtualizacao=Date.now();
+/* Ponto vermelho do topo: só aparece (rotulado AO VIVO) quando há jogo
+   ao vivo conhecido; sem jogo ao vivo, some — nada de pontinho solto. */
+function atualizarPontoAoVivo(tem){
+  const el=document.querySelector('.ao-vivo-topo');
+  if(el)el.hidden=!tem;
+}
 function relogioAtualizado(){const el=$('#atualizado');if(!el)return;
   const s=Math.max(0,Math.round((Date.now()-ultimaAtualizacao)/1000));
   el.textContent='atualizado há '+(s<60?s+'s':Math.round(s/60)+'min');}
@@ -341,15 +347,21 @@ async function buscarValor(nome){
    Flávio, dúvida 2 da auditoria): imagem da fonte; se faltar ou quebrar,
    busca em todo canto via /api/logo-liga e /api/logo-time (TheSportsDB +
    Wikipédia); fallback limpo de iniciais só se não existir em lugar nenhum. */
+const imgsCarregadas=new Set(); // src que já pintou uma vez: volta do cache sem piscar
+document.addEventListener('load',e=>{
+  const img=e.target;
+  if(img instanceof HTMLImageElement&&(img.classList.contains('escudo-img')||img.classList.contains('liga-logo'))){
+    imgsCarregadas.add(img.getAttribute('src'));img.classList.add('ja-carregada');}
+},true);
 function logoLigaHtml(logo,nome,classe){
   const ini=esc((nome||'?').trim().split(/\s+/).map(x=>x[0]).slice(0,2).join('').toUpperCase());
   const src=logo||('/api/logo-liga?name='+encodeURIComponent(nome||''));
-  return `<span class="liga-nome ${classe||''}"><img class="liga-logo" src="${esc(src)}" alt="" loading="lazy" data-nome="${esc(nome||'')}" data-sigla="${ini}"><span>${esc(nome||'')}</span></span>`;
+  return `<span class="liga-nome ${classe||''}"><img class="liga-logo${imgsCarregadas.has(src)?' ja-carregada':''}" src="${esc(src)}" alt="" loading="eager" decoding="async" data-nome="${esc(nome||'')}" data-sigla="${ini}"><span>${esc(nome||'')}</span></span>`;
 }
 function escudoHtml(logo,nome,sigla,classe){
-  const ini=esc(sigla||(nome||'?').trim()[0]||'?');
+  const ini=esc(String(sigla||(nome||'?').trim()[0]||'?').slice(0,3));
   const src=logo||('/api/logo-time?name='+encodeURIComponent(nome||''));
-  return `<img class="escudo-img ${classe||''}" src="${esc(src)}" alt="" loading="lazy" data-nome="${esc(nome||'')}" data-sigla="${ini}">`;
+  return `<img class="escudo-img ${classe||''}${imgsCarregadas.has(src)?' ja-carregada':''}" src="${esc(src)}" alt="" loading="eager" decoding="async" data-nome="${esc(nome||'')}" data-sigla="${ini}">`;
 }
 function nomeTimeHtml(time,rotulo,classe){
   const t=time||{};
@@ -386,8 +398,11 @@ function linhaTime(m,t,vencedor){
 function cartaoJogo(m){
   const fim=m.state==='post', vivo=m.state==='in';
   const hv=fim&&m.home.score>m.away.score, av=fim&&m.away.score>m.home.score;
+  const diaJogo=new Date(m.date).toLocaleDateString('en-CA',{timeZone:'America/Boa_Vista'});
   const quando=vivo?`<span class="vivo">● ${esc(m.clock||m.statusText||'Ao vivo')}</span>`
-    :fim?'Encerrado':hora(m.date);
+    :fim?'Encerrado'
+    :diaJogo===hoje()?hora(m.date)
+    :`<span class="quando-data">${new Date(m.date).toLocaleDateString('pt-BR',{timeZone:'America/Boa_Vista',weekday:'short',day:'2-digit',month:'2-digit'})}</span><span class="quando-hora">${hora(m.date)}</span>`;
   return `<div class="jogo" role="button" tabindex="0" data-jogo='${esc(JSON.stringify({sport:m.sport,league:m.league,id:m.id,leagueName:m.leagueName}))}'>
     <span class="quando">${quando}</span>
     <span>${linhaTime(m,m.home,fim?hv:null)}${linhaTime(m,m.away,fim?av:null)}</span>
@@ -401,13 +416,12 @@ async function telaJogos(){
     <button id="dia-prox">›</button></div>
     <div class="filtros">${[['todos','Todos'],['aovivo','Ao vivo'],['porhora','Por hora']]
       .map(([v,l])=>`<button data-filtro="${v}" class="${v==='aovivo'?'filtro-aovivo ':''}${S.filtro===v?'ativo':''}">${v==='aovivo'?'<i class="ponto-vivo"></i>':''}${l}</button>`).join('')}</div>
-    <div id="lista-jogos">${cacheCliente.listaHtml&&cacheCliente.listaChave===S.sport+'|'+S.date+'|'+S.filtro
-      ?cacheCliente.listaHtml:carregando()}</div>`;
+    <div id="lista-jogos">${(cacheCliente.listas||{})[S.sport+'|'+S.date+'|'+S.filtro]||carregando()}</div>`;
   const mudaDia=n=>{const d=new Date(S.date+'T12:00:00');d.setDate(d.getDate()+n);
     S.date=d.toLocaleDateString('en-CA');salvar();telaJogos();};
   $('#dia-ant').onclick=()=>mudaDia(-1);$('#dia-prox').onclick=()=>mudaDia(1);
   document.querySelectorAll('[data-filtro]').forEach(b=>b.onclick=()=>{S.filtro=b.dataset.filtro;salvar();telaJogos();});
-  if(cacheCliente.listaHtml&&cacheCliente.listaChave===S.sport+'|'+S.date+'|'+S.filtro)ligarJogos($('#lista-jogos'));
+  if((cacheCliente.listas||{})[S.sport+'|'+S.date+'|'+S.filtro])ligarJogos($('#lista-jogos'));
   await atualizarJogos();
 }
 let buscandoJogos=false;
@@ -421,6 +435,7 @@ async function atualizarJogos(){
        andamento: a resposta velha não entra na tela nem no cache novo */
     if(S.view!=='lista'||S.aba!=='jogos'||chave!==S.sport+'|'+S.date+'|'+S.filtro)return;
     ultimaAtualizacao=Date.now();
+    atualizarPontoAoVivo(matches.some(m=>m.state==='in'));
     detectarGols(matches);
     let lista=matches;
     if(filtro==='aovivo')lista=matches.filter(m=>m.state==='in');
@@ -435,9 +450,9 @@ async function atualizarJogos(){
         {tituloHtml:logoLigaHtml(ms[0].leagueLogo,nome)+(ms.some(m=>m.state==='in')?' <i class="ponto-vivo"></i>':'')})).join('');
     }
     if(html!==el.innerHTML){el.innerHTML=html;ligarJogos(el);} // igual = não redesenha, não pisca
-    cacheCliente.listaHtml=html;cacheCliente.listaChave=chave;
+    (cacheCliente.listas=cacheCliente.listas||{})[chave]=html;
   }catch(e){
-    if(el.isConnected&&!cacheCliente.listaHtml)el.innerHTML='<div class="vazio">Não consegui carregar os jogos. Tentando de novo…</div>';
+    if(el.isConnected&&!(cacheCliente.listas||{})[chave])el.innerHTML='<div class="vazio">Não consegui carregar os jogos. Tentando de novo…</div>';
     // com lista na tela: mantém a última boa, atualiza por trás na próxima
   }finally{buscandoJogos=false;}
 }
@@ -471,10 +486,12 @@ async function telaTabelas(){
     `<button data-liga="${l.id}" class="${i===0?'ativo':''}">${logoLigaHtml(l.logo,l.name)}</button>`).join('')}</div><div id="tabela"></div>`;
   const carregar=async liga=>{
     const esporte=S.sport;
-    $('#tabela').innerHTML=carregando();
+    const cacheTab=(cacheCliente.tabelas||{})[esporte+'|'+liga];
+    $('#tabela').innerHTML=cacheTab||carregando(); // troca de liga sem piscar escudo
+    if(cacheTab){ligarClubes($('#tabela'));ligarJogos($('#tabela'));}
     try{const {groups,leagueName,leagueLogo}=await api(`/api/standings?sport=${esporte}&league=${liga}`);
       if(S.view!=='lista'||S.aba!=='tabelas'||S.sport!==esporte||!$('#tabela'))return;
-      $('#tabela').innerHTML=groups.map(g=>bloco('tab:'+g.name,'',
+      const htmlTab=groups.map(g=>bloco('tab:'+g.name,'',
         `<div class="tabela-cab">${logoLigaHtml(leagueLogo,(g.name&&g.name!==leagueName)?leagueName+' · '+g.name:(leagueName||g.name||'Classificação'))}</div>
         <table class="tabela"><tr><th class="pos">#</th><th style="text-align:left">Time</th><th>P</th><th>J</th><th>V</th><th>E</th><th>D</th><th>SG</th><th></th></tr>
         ${g.entries.map((e,i)=>`<tr><td class="pos">${e.stats.rank||i+1}</td>
@@ -486,8 +503,10 @@ async function telaTabelas(){
           <td><button class="estrela ${favoritos.some(f=>String(f.id)===String(e.team.id)&&f.sport===S.sport)?'fav':''}" data-fav='${esc(JSON.stringify({key:S.sport+'|'+liga+'|'+e.team.id,sport:S.sport,league:liga,id:e.team.id,name:e.team.name,logo:e.team.logo}))}' aria-label="Favoritar">${favoritos.some(f=>String(f.id)===String(e.team.id)&&f.sport===S.sport)?'★':'☆'}</button></td></tr>`).join('')}</table>`,
         {classe:'cartao-lista'})).join('')
         ||'<div class="vazio">Sem tabela nesta liga.</div>';
-      ligarClubes($('#tabela'));ligarJogos($('#tabela'));
-    }catch(e){if($('#tabela'))$('#tabela').innerHTML='<div class="vazio">Não consegui carregar a tabela.</div>';}
+      (cacheCliente.tabelas=cacheCliente.tabelas||{})[esporte+'|'+liga]=htmlTab;
+      if(htmlTab!==$('#tabela').innerHTML){$('#tabela').innerHTML=htmlTab;
+        ligarClubes($('#tabela'));ligarJogos($('#tabela'));}
+    }catch(e){if($('#tabela')&&!cacheTab)$('#tabela').innerHTML='<div class="vazio">Não consegui carregar a tabela.</div>';}
   };
   document.querySelectorAll('[data-liga]').forEach(b=>b.onclick=()=>{
     document.querySelectorAll('[data-liga]').forEach(x=>x.classList.remove('ativo'));b.classList.add('ativo');carregar(b.dataset.liga);});
@@ -569,6 +588,7 @@ async function telaPartida(){
 function desenharPartida(){
   if(S.view!=='partida'||!partidaAtual)return; // nunca por cima de outra tela
   const d=partidaAtual,m=d.match;const vivo=m.state==='in',fim=m.state==='post';
+  atualizarPontoAoVivo(vivo);
   if(!['aovivo','analise','escalacao','confronto','noticias'].includes(S.matchTab))S.matchTab='aovivo';
   const tabs=[['aovivo','Ao vivo'],['analise','Análise'],['escalacao','Escalações'],['confronto','Confronto'],['noticias','Notícias']];
   const y=window.scrollY;
