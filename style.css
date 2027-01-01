@@ -762,3 +762,243 @@ button{min-height:36px}
 .filtros button.filtro-aovivo.ativo{background:#dc2626;color:#fff;border-color:#dc2626}
 .filtros button.filtro-aovivo.ativo .ponto-vivo{background:#fff}
 @keyframes aovivo-pulsa{50%{box-shadow:0 0 0 5px rgba(220,38,38,.18)}}
+
+/* ================= AUDITORIA VISUAL v16 (site × interno) ================= */
+/* topo: uma linha, ponto ao vivo sempre, atualizado só onde cabe */
+#topo{padding:12px 12px 0;align-items:center}
+.topo-acoes{gap:6px;flex-wrap:nowrap}
+.ao-vivo-topo{display:inline-flex}
+@media(max-width:560px){
+  #topo{padding:10px 10px 0}
+  .logo-nome{font-size:15px}
+  .ao-vivo-txt{display:none}
+  .atualizado{display:none}
+  .icone-btn{width:32px;height:32px;font-size:14px}
+  #btn-atualizar{display:grid;place-items:center}
+  .conta-btn{max-width:76px;height:34px}
+  .premium-btn{height:34px;padding:0 10px}
+}
+#esportes{padding-top:8px}
+main{padding-top:0}
+/* dia + filtros */
+.dia-nav{padding:8px 0;margin:0}
+.dia-nav button{width:36px;height:36px;background:var(--card);font-size:16px}
+.dia-nav .dia{font-family:Archivo,sans-serif;font-size:16px;font-weight:700;text-transform:capitalize}
+.dia-nav .dia small{font-family:system-ui,sans-serif;font-size:12px;font-weight:400;text-transform:capitalize;margin-top:1px}
+.filtros{margin-bottom:12px}
+.filtros button{padding:6px 14px;font-size:14px;font-weight:600;background:var(--card);color:var(--mut);min-height:0}
+.filtros button.ativo{background:var(--txt);color:var(--bg)}
+.filtros button.filtro-aovivo.ativo{background:#dc2626;color:#fff}
+/* lista de jogos: medidas do interno */
+.bloco-cab{gap:8px}
+.bloco-cab .liga-nome{flex:1;min-width:0}
+.bloco-cab .liga-nome span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.liga-logo{border-radius:4px;background:#fff;padding:1px}
+.liga-logo-fallback{width:20px;height:20px;border-radius:4px;background:var(--card2);color:var(--mut);
+  display:inline-grid;place-items:center;font-family:Archivo,sans-serif;font-size:8px;font-weight:700;flex:none}
+.placar-topo .liga-logo-fallback,.info-txt .liga-logo-fallback{width:22px;height:22px;font-size:9px}
+.jogo{grid-template-columns:64px 1fr auto;gap:8px;padding:10px}
+.jogo .quando{text-align:center;font-size:11px;font-weight:600}
+.jogo .quando .vivo{font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.time-linha{gap:10px;padding:3px 0}
+.time-linha img{width:30px;height:30px;border-radius:50%;background:#fff;padding:2px}
+.time-linha .sem-escudo{width:30px;height:30px;background:#2b3a4a;color:#fff;font-family:Archivo,sans-serif;font-size:9px}
+.time-linha .nome{font-size:15px;font-weight:400}
+.time-linha .estrela{width:36px;height:32px;font-size:18px;padding:0;min-height:0}
+.placar-col{gap:6px;min-width:44px}
+.placar-col span{font-family:Archivo,sans-serif;font-size:18px;font-weight:800}
+.placar-col span.vivo{color:var(--verde)}
+.placar-col span.perdedor{font-weight:600}
+/* partida */
+.selo-canal{display:inline-flex;align-items:baseline;gap:3px;white-space:nowrap;padding:4px 10px;font-size:12px;font-weight:700;margin:0 6px 6px 0}
+.selo-canal small{font-weight:700;color:var(--mut)}
+.segmentado button{background:var(--card2);border-radius:8px;padding:8px;font-size:14px}
+.segmentado button.ativo{background:var(--txt);color:var(--bg)}
+.seletor-btn i{color:var(--mut)}
+.objetivo-form label{font-size:12px}
+.btn-fechar-obj{min-height:36px}
+/* lances uma linha */
+.lance{padding:4px 0}
+.lance.medio{padding:6px 0}
+.lance.gol{padding:8px 10px}
+.lance-txt b{font-weight:700}
+/* destaques: cartões separados por time */
+.sem-cartao{background:transparent!important;overflow:visible}
+.destaques-grade{gap:12px}
+.destaque-time{padding:12px 16px}
+/* estatísticas: barra largura total */
+.stat-centro .barra{width:100%}
+.stat-nome{font-size:14px}
+/* confronto */
+.ultimas-cab{padding:12px 12px}
+.ultimas-cab img{width:30px;height:30px}
+.ultimas-cab b{font-size:15px}
+.chip-resultado{width:24px;height:24px;border-radius:6px;font-size:12px}
+.forma i{width:24px;height:24px;border-radius:6px}
+.ultima-linha{padding:8px 12px;gap:10px}
+.ultima-linha img,.ultima-linha .sem-escudo{width:24px;height:24px}
+.ultima-data{width:64px;flex:none;font-size:12px;font-variant-numeric:tabular-nums}
+.ultima-opp{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h2h-linha{padding:10px 12px}
+.h2h-linha>span:first-child{font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+.confronto-liga{display:none}
+/* notícias */
+.noticia{padding:12px 16px}
+.noticia a{font-size:16px;line-height:1.375}
+.noticia-desc{font-size:14px;color:var(--mut);line-height:1.625;margin-top:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.noticia small{display:flex;align-items:center;gap:8px;font-size:12px;margin-top:6px}
+.noticia-chip{background:var(--card2);border-radius:999px;padding:2px 8px;font-weight:700;color:var(--txt)}
+/* tabelas */
+.mini-aba{padding:12px 0;gap:4px}
+.mini-aba button{padding:8px 14px;font-size:14px;font-weight:600;background:var(--card)}
+.mini-aba button.ativo{background:var(--verde);color:#04150a}
+.tabela-cab{font-family:Archivo,sans-serif;font-size:14px;font-weight:700;padding:10px 48px 10px 12px;border-bottom:1px solid var(--linha)}
+.tabela-cab .liga-logo{width:24px;height:24px}
+table.tabela{font-variant-numeric:tabular-nums}
+table.tabela th{font-size:12px;text-transform:uppercase;color:var(--mut);padding:10px 4px;border-bottom:1px solid var(--linha)}
+table.tabela td{padding:8px 4px;border-bottom:1px solid rgba(35,46,58,.6);color:var(--mut)}
+table.tabela td.pos{padding-left:12px;font-weight:700}
+table.tabela td b{color:var(--txt);font-weight:800}
+table.tabela td.time{max-width:0}
+table.tabela td.time button{display:flex;align-items:center;gap:8px;max-width:100%;padding:0;min-height:0;color:var(--txt);font-weight:500;font-size:14px}
+table.tabela img{width:26px;height:26px;border-radius:50%;background:#fff;padding:2px;margin:0;flex:none}
+table.tabela .sem-escudo{width:26px;height:26px;background:#2b3a4a;color:#fff;font-size:10px}
+table.tabela .time-nome{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+table.tabela .estrela{width:32px;height:32px;font-size:16px;padding:0;min-height:0}
+/* busca / meus times */
+.busca-input{background:var(--card);border:0;border-radius:12px;padding:12px 16px}
+.meus-vazio{text-align:center;padding:56px 16px}
+.meus-estrela{font-size:36px;color:var(--ouro);line-height:1}
+.meus-vazio h2{font-family:Archivo,sans-serif;font-size:18px;font-weight:700;margin:12px 0 0}
+.meus-vazio p{font-size:14px;color:var(--mut);max-width:320px;margin:4px auto 0}
+.meus-vazio .btn-verde{margin-top:20px;padding:10px 20px;font-family:Archivo,sans-serif}
+.vazio{font-size:14px;padding:24px 16px}
+/* clube */
+.clube-topo{text-align:center;padding:24px 16px;position:relative}
+.clube-escudo{display:inline-grid;place-items:center;width:84px;height:84px;border-radius:50%;background:#fff;padding:3px}
+.clube-escudo img{width:100%;height:100%;object-fit:contain}
+.clube-escudo .sem-escudo-grande{width:84px;height:84px;font-size:34px}
+.clube-nome{font-family:Archivo,sans-serif;font-size:24px;font-weight:800;margin:12px 0 0}
+.clube-sub{font-size:14px;color:var(--mut);margin-top:4px}
+.clube-chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+.clube-chip{background:var(--card2);color:var(--txt);border-radius:999px;padding:4px 12px;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;min-height:0}
+.clube-chip.fav{color:var(--ouro)}
+.clube-ultimos{display:flex;gap:8px;justify-content:center;align-items:center;margin-top:12px;font-size:12px;font-weight:600;color:var(--mut)}
+.temporada-seletor{display:flex;gap:6px;align-items:center;padding-top:12px}
+.temporada-rotulo{font-family:Archivo,sans-serif;font-size:12px;font-weight:700;text-transform:uppercase;color:var(--mut)}
+.temporada-seletor button{flex:1;font-family:Archivo,sans-serif;font-size:14px;font-weight:700;padding:8px;border-radius:999px;background:var(--card);color:var(--mut)}
+.temporada-seletor button.ativo{background:var(--txt);color:var(--bg)}
+.clube-comps{display:flex;gap:8px;flex-wrap:wrap}
+.clube-comps .clube-chip{background:var(--card);padding:6px 12px;font-size:14px;font-weight:600}
+.numeros-grade{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.numero-celula{background:var(--card);border-radius:16px;padding:12px 8px;text-align:center}
+.numero-celula b{font-family:Archivo,sans-serif;font-size:20px;font-weight:800;display:block;font-variant-numeric:tabular-nums}
+.numero-celula span{font-size:11px;font-weight:600;color:var(--mut)}
+.sobre-grade{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sobre-celula{background:var(--card);border-radius:16px;padding:12px 14px}
+.sobre-celula small{display:block;font-size:11px;font-weight:700;text-transform:uppercase;color:var(--mut)}
+.sobre-celula b{font-family:Archivo,sans-serif;font-weight:700;display:block;margin-top:2px;line-height:1.375}
+.sobre-links{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.sobre-link{background:var(--card);color:var(--verde);border-radius:999px;padding:8px 14px;font-size:14px;font-weight:600;text-decoration:none}
+.num-jersey{color:var(--mut);font-size:12px;font-weight:700}
+/* ficha do jogador: sheet interno */
+#modal{padding:0;display:flex;align-items:flex-end;justify-content:center}
+#modal[hidden]{display:none}
+.modal-cartao{width:100%;max-width:512px;max-height:92vh;overflow-y:auto;border-radius:24px 24px 0 0;
+  padding:16px 20px 32px;margin:0;position:relative;animation:sheet-sobe .22s ease-out}
+@media(min-width:640px){#modal{align-items:center;padding:16px}.modal-cartao{border-radius:24px}}
+@keyframes sheet-sobe{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+.sheet-alca{width:40px;height:4px;border-radius:999px;background:var(--linha);margin:0 auto 12px}
+.modal-cartao .fechar{position:absolute;top:16px;right:16px;float:none;width:36px;height:36px;background:var(--card2);font-size:18px;z-index:2}
+.ficha-cab{display:flex;gap:16px;align-items:flex-start;padding-right:40px}
+.ficha-foto{width:76px;height:76px;border-radius:50%;object-fit:cover;object-position:top;background:var(--card2);flex:none;box-shadow:0 0 0 2px rgba(255,255,255,.8)}
+span.ficha-foto{display:grid;place-items:center;font-family:Archivo,sans-serif;font-weight:800;font-size:24px;color:var(--mut)}
+.ficha-cab-txt{min-width:0}
+.ficha-cab-txt h2{font-family:Archivo,sans-serif;font-size:20px;font-weight:800;line-height:1.25;margin:0}
+.ficha-cab-txt p{font-size:14px;color:var(--mut);margin:4px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ficha-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.ficha-chips span{background:var(--card2);border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700}
+.ficha-aovivo{background:var(--card2);border-radius:24px;padding:16px;margin-top:16px}
+.ficha-aovivo-cab{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;color:var(--mut);font-variant-numeric:tabular-nums}
+.ficha-aovivo-rotulo{display:inline-flex;gap:6px;align-items:center;color:var(--vermelho);font-weight:800;text-transform:uppercase}
+.ficha-aovivo h3{font-family:Archivo,sans-serif;font-size:18px;font-weight:800;margin:4px 0 0}
+.stats-grandes{margin:12px 0 0;gap:8px}
+.stats-grandes div{background:var(--card);border-radius:16px;padding:12px 4px}
+.stats-grandes b{font-family:Archivo,sans-serif;font-size:36px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.stats-grandes span{font-size:11px;font-weight:700;margin-top:6px;display:block}
+.ficha-celula{background:var(--card2)}
+.ficha-sobre{background:var(--card2);border-radius:16px;padding:12px 16px;font-size:14px;line-height:1.625}
+.ficha-sobre a{color:var(--verde);font-weight:600;text-decoration:none}
+/* Premium: folha interna */
+.modal-cartao.premium-cartao{background:var(--card);border:0;box-shadow:none;padding:16px 20px 20px;border-radius:24px 24px 0 0;animation:sheet-sobe .22s ease-out}
+@media(min-width:640px){.modal-cartao.premium-cartao{border-radius:24px}}
+.premium-cab{display:flex;gap:12px;align-items:center;padding-right:40px}
+.premium-coroa{width:48px;height:48px;border-radius:16px;background:rgba(245,184,61,.16);color:var(--ouro);display:grid;place-items:center;flex:none}
+.premium-coroa svg{width:26px;height:26px}
+.premium-titulo{display:flex;flex-direction:column;min-width:0}
+.premium-titulo-txt{font-family:Archivo,sans-serif;font-size:24px;font-weight:800;font-style:italic;line-height:1.25}
+.premium-titulo-txt strong{color:var(--verde)}
+.premium-titulo-txt em{color:var(--ouro)}
+.premium-subtitulo{font-size:14px;color:var(--mut)}
+.premium-oferta2{text-align:center;margin-top:16px}
+.premium-oferta2 b{font-family:Archivo,sans-serif;font-size:24px;font-weight:800;color:var(--ouro);display:block}
+.premium-oferta2 span{font-size:14px;font-weight:600;color:var(--mut)}
+.premium-estado{margin-top:12px;border-radius:16px;padding:14px 16px;text-align:center;display:flex;flex-direction:column;gap:4px}
+.premium-estado b{font-family:Archivo,sans-serif;font-size:18px;font-weight:800}
+.premium-estado small{font-size:12px;font-weight:600;color:var(--mut)}
+.premium-estado.teste{background:rgba(245,184,61,.13);box-shadow:inset 0 0 0 1px rgba(245,184,61,.5)}
+.premium-estado.teste b{color:var(--ouro)}
+.premium-estado.ativo{background:rgba(34,197,94,.13);box-shadow:inset 0 0 0 1px rgba(34,197,94,.5)}
+.premium-estado.ativo b{color:var(--verde)}
+.premium-estado.expirado{background:rgba(239,68,68,.1);box-shadow:inset 0 0 0 1px rgba(239,68,68,.4)}
+.premium-estado.expirado b{color:var(--vermelho)}
+.premium-barra{height:8px;border-radius:999px;background:var(--card2);overflow:hidden;max-width:320px;width:100%;margin:6px auto 0}
+.premium-barra i{display:block;height:100%;background:var(--ouro)}
+.premium-preco2{text-align:center;margin-top:16px}
+.premium-preco2 b{font-family:Archivo,sans-serif;font-size:36px;font-weight:800;font-variant-numeric:tabular-nums}
+.premium-preco2 span{font-size:16px;font-weight:700;color:var(--mut)}
+.premium-preco2 small{display:block;font-size:12px;font-weight:600;color:var(--ouro);margin-top:4px}
+.premium-cartao .premium-lista{background:transparent;border:0;margin:16px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.premium-cartao .premium-lista li{display:flex;gap:12px;align-items:center;background:var(--card2);border:0;border-radius:16px;padding:10px 16px}
+.premium-check{width:28px;height:28px;border-radius:50%;background:rgba(34,197,94,.16);color:var(--verde);display:grid;place-items:center;font-family:Archivo,sans-serif;font-size:14px;font-weight:800;flex:none}
+.premium-lista b{font-family:Archivo,sans-serif;font-size:16px}
+.premium-lista small{font-size:14px;color:var(--mut)}
+.premium-gratis{display:block;border:1px solid var(--linha);border-radius:16px;padding:10px 16px;text-align:center;font-size:14px;color:var(--mut);margin:12px 0 0}
+.btn-premium-cta{background:var(--ouro);color:#231600;border-radius:16px;padding:14px 16px;margin-top:16px;font-family:Archivo,sans-serif;font-size:16px;font-weight:800;box-shadow:none;display:flex;align-items:center;justify-content:center;gap:8px}
+.btn-premium-cta svg{width:18px;height:18px}
+.btn-premium-cta::after{display:none}
+.btn-premium-ghost{background:var(--card2);border:0;border-radius:16px;padding:12px 16px;margin-top:10px;font-family:Archivo,sans-serif;font-size:14px;font-weight:800}
+.premium-rodape{font-size:12px;color:var(--mut);text-align:center;line-height:1.625;padding:10px 0 4px;margin:0}
+.premium-conta{background:var(--card2);border-radius:16px;padding:10px 16px;margin-top:12px;font-size:14px;color:var(--mut);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.form-conta input{background:var(--card2);border:0;border-radius:16px;padding:12px 16px}
+.form-conta .btn-verde{border-radius:16px;padding:14px 16px;font-family:Archivo,sans-serif;font-size:16px}
+.form-conta .btn-claro{border-radius:16px;padding:12px 16px;background:var(--card2);font-family:Archivo,sans-serif;font-size:14px;font-weight:800}
+.cadeado{background:var(--card2);border-radius:16px;padding:16px;font-size:14px;line-height:1.625}
+.cadeado button{background:var(--ouro);color:#231600;border-radius:999px;padding:8px 16px;font-family:Archivo,sans-serif;font-size:14px;font-weight:800;margin-top:12px}
+/* telinha: seta discreta, pontos de chute menores */
+.ponto-chute{width:6px;height:6px;opacity:.8}
+/* auditoria v16.1: ajustes pós-screenshot */
+.dia-nav .dia{text-transform:none}
+.dia-nav .dia small{text-transform:none}
+table.tabela{table-layout:fixed;width:100%}
+table.tabela th:first-child,table.tabela td.pos{width:34px}
+table.tabela th:nth-child(n+3),table.tabela td:nth-child(n+3){width:30px}
+table.tabela th:last-child,table.tabela td:last-child{width:36px}
+table.tabela td.time{max-width:none}
+.mini-aba button.ativo .liga-logo-fallback{background:rgba(0,0,0,.18);color:#04150a}
+.clube-escudo:has(.sem-escudo-grande){background:transparent;padding:0}
+.ficha-cab .ficha-foto{width:76px;height:76px}
+.grupo-elenco .bloco-cab.dentro{font-size:12px;padding:8px 12px;border-bottom:1px solid var(--linha)}
+.cadeado{display:flex;flex-direction:column;align-items:center;text-align:center;gap:0}
+.cadeado-icone{width:40px;height:40px;border-radius:50%;background:rgba(245,184,61,.16);color:var(--ouro);display:grid;place-items:center}
+.cadeado-icone svg{width:18px;height:18px}
+.cadeado-titulo{font-family:Archivo,sans-serif;font-size:16px;font-weight:800;color:var(--txt);margin-top:8px}
+.cadeado-texto{font-size:14px;color:var(--mut);max-width:320px;margin-top:4px}
+.cadeado button{margin-top:12px}
+.expectativa b.verde{color:var(--verde)}
+.pill-cadeado{display:inline-flex;align-items:center;gap:6px}
+.pill-cadeado-icone{display:inline-grid;place-items:center}
+.pill-cadeado-icone svg{width:13px;height:13px}
+.cadeado-circulo{display:grid;place-items:center;color:var(--ouro)}
+.cadeado-circulo svg{width:18px;height:18px}
+.seta-ataque{opacity:.75}

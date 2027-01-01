@@ -1464,12 +1464,16 @@ async function searchAll(q){
     const j=await espn(sport,league,'teams?limit=100',60*60*1000);
     const teams=((((j.sports||[])[0]||{}).leagues||[])[0]||{}).teams||[];
     for(const t of teams){const tm=t.team||t;
-      if((tm.displayName||'').toLowerCase().includes(ql))
-        out.push({kind:'team',name:tm.displayName,league,sport,logo:(tm.logos&&tm.logos[0]&&tm.logos[0].href)||'',id:String(tm.id),country:''});}
+      if((tm.displayName||'').toLowerCase().includes(ql)){
+        const rot=(SPORTS[sport].leagues.find(l=>l[0]===league)||[])[1]||league;
+        out.push({kind:'team',name:tm.displayName,league,leagueLabel:rot,sport,logo:(tm.logos&&tm.logos[0]&&tm.logos[0].href)||'',id:String(tm.id),country:''});}}
   }));
   const j=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchteams.php?t=${encodeURIComponent(q)}`,10*60*1000).catch(()=>({teams:null}));
-  for(const t of (j.teams||[]).slice(0,12)) out.push({kind:'team',name:t.strTeam,league:t.strLeague||'',
-    sport:t.strSport||'',logo:t.strBadge||'',id:String(t.idTeam),tsdb:true,country:t.strCountry||''});
+  const LIGA_PT={'Brazilian Serie A':'Brasileirão Série A','Brazilian Serie B':'Brasileirão Série B','English Premier League':'Premier League','Spanish La Liga':'La Liga','Italian Serie A':'Serie A (Itália)','German Bundesliga':'Bundesliga','French Ligue 1':'Ligue 1'};
+  for(const t of (j.teams||[]).slice(0,12)){
+    if(out.some(x=>x.kind==='team'&&normNome(x.name)===normNome(t.strTeam)))continue; // sem duplicar o que a ESPN já trouxe
+    out.push({kind:'team',name:t.strTeam,league:t.strLeague||'',leagueLabel:LIGA_PT[t.strLeague]||t.strLeague||'',
+    sport:t.strSport||'',logo:t.strBadge||'',id:String(t.idTeam),tsdb:true,country:t.strCountry||''});}
   const p=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p=${encodeURIComponent(q)}`,10*60*1000).catch(()=>({player:null}));
   for(const pl of (p.player||[]).slice(0,8)) out.push({kind:'player',name:pl.strPlayer,team:pl.strTeam||'',
     sport:pl.strSport||'',logo:pl.strCutout||pl.strThumb||'',id:String(pl.idPlayer),tsdb:true});
