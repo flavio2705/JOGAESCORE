@@ -58,7 +58,9 @@ function bloco(id,titulo,conteudo){
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-recolher]');if(!b)return;
-  recolhidos[b.dataset.recolher]=!recolhidos[b.dataset.recolher];store.set('recolhidos',recolhidos);render(false);
+  recolhidos[b.dataset.recolher]=!recolhidos[b.dataset.recolher];store.set('recolhidos',recolhidos);
+  // na partida redesenha direto (a assinatura do jogo não muda ao minimizar)
+  if(S.view==='partida'&&partidaAtual)desenharPartida();else render(false);
 });
 
 /* ---------- topo ---------- */
@@ -363,7 +365,7 @@ function detectarGols(matches){
 /* ---------- tabelas / meus times / busca ---------- */
 async function telaTabelas(){
   const app=$('#app');const sport=SPORTS.find(s=>s.id===S.sport);
-  if(!sport||!sport.leagues.length){app.innerHTML='<div class="vazio">Tabela ainda sem fonte gratuita neste esporte.</div>';return;}
+  if(!sport||!sport.leagues.length){app.innerHTML='<div class="vazio">Tabela ainda não disponível neste esporte.</div>';return;}
   app.innerHTML=`<div class="mini-aba">${sport.leagues.slice(0,10).map((l,i)=>
     `<button data-liga="${l.id}" class="${i===0?'ativo':''}">${esc(l.name)}</button>`).join('')}</div><div id="tabela"></div>`;
   const carregar=async liga=>{
@@ -548,16 +550,21 @@ function campoSvg(m,plays){
   const ultimo=(plays||[]).find(p=>p.x!=null);
   const bx=ultimo?Math.max(4,Math.min(96,ultimo.x)):50, by=ultimo?Math.max(6,Math.min(94,ultimo.y)):50;
   const fundo=basquete?'#8a5a2b':'#14532d';
+  const faixas=basquete?'':[0,1,2,3,4,5,6,7].map(i=>`<rect x="${i*12.5}" width="12.5" height="62" fill="${i%2?'rgba(255,255,255,.045)':'transparent'}"/>`).join('');
   return `<div class="campo"><svg viewBox="0 0 100 62" role="img" aria-label="Telinha da partida">
-    <rect width="100" height="62" fill="${fundo}"/>
-    <g stroke="rgba(255,255,255,.75)" fill="none" stroke-width=".5">
+    <rect width="100" height="62" fill="${fundo}"/>${faixas}
+    <g stroke="rgba(255,255,255,.8)" fill="none" stroke-width=".5">
       <rect x="2" y="2" width="96" height="58"/><line x1="50" y1="2" x2="50" y2="60"/>
       <circle cx="50" cy="31" r="8"/>
-      ${basquete?'<circle cx="10" cy="31" r="3" stroke="#f5c518"/><circle cx="90" cy="31" r="3" stroke="#f5c518"/><rect x="2" y="20" width="16" height="22"/><rect x="82" y="20" width="16" height="22"/>'
-        :'<rect x="2" y="18" width="14" height="26"/><rect x="84" y="18" width="14" height="26"/><rect x="2" y="25" width="6" height="12"/><rect x="92" y="25" width="6" height="12"/>'}
+      ${basquete?'<circle cx="10" cy="31" r="3" stroke="#f5c518"/><circle cx="90" cy="31" r="3" stroke="#f5c518"/><rect x="2" y="20" width="16" height="22"/><rect x="82" y="20" width="16" height="22"/><path d="M18 14 A17 17 0 0 1 18 48"/><path d="M82 14 A17 17 0 0 0 82 48"/>'
+        :'<rect x="2" y="15" width="15" height="32"/><rect x="83" y="15" width="15" height="32"/><rect x="2" y="24" width="6" height="14"/><rect x="92" y="24" width="6" height="14"/><path d="M17 25 A8 8 0 0 1 17 37"/><path d="M83 25 A8 8 0 0 0 83 37"/><path d="M2 5 A3 3 0 0 0 5 2"/><path d="M95 2 A3 3 0 0 0 98 5"/><path d="M98 57 A3 3 0 0 0 95 60"/><path d="M5 60 A3 3 0 0 0 2 57"/>'}
     </g>
-    <text x="50" y="8" text-anchor="middle" fill="#fff" font-size="5" font-weight="800">${m.home.score==null?'':m.home.score} × ${m.away.score==null?'':m.away.score}${m.state==='post'?' · Encerrado':m.state==='in'?' · '+esc(m.clock):''}</text>
-    <circle cx="${bx}" cy="${by*0.62}" r="2.2" fill="#fff" stroke="#0b0f14"/>
+    <circle cx="50" cy="31" r=".8" fill="#fff"/>
+    ${basquete?'':'<circle cx="12" cy="31" r=".8" fill="#fff"/><circle cx="88" cy="31" r=".8" fill="#fff"/>'}
+    <rect x="34" y="3" width="32" height="7.5" rx="3.75" fill="rgba(0,0,0,.45)"/>
+    <text x="50" y="8.6" text-anchor="middle" fill="#fff" font-size="4.6" font-weight="800">${m.home.score==null?'':m.home.score} × ${m.away.score==null?'':m.away.score}${m.state==='post'?' · Encerrado':m.state==='in'?' · '+esc(m.clock):''}</text>
+    <circle cx="${bx}" cy="${by*0.62}" r="3.4" fill="rgba(255,255,255,.25)"/>
+    <circle cx="${bx}" cy="${by*0.62}" r="2.1" fill="#fff" stroke="#0b0f14" stroke-width=".6"/>
   </svg></div>`;
 }
 function htmlAoVivo(d){
@@ -672,12 +679,11 @@ function ligarJogadores(raiz,d){
 }
 function htmlNoticias(news,m){
   const titulo=m?`Últimas notícias · ${m.home.name} e ${m.away.name}`:'Notícias';
-  if(!(news||[]).length)return bloco('noticias',titulo,'<div class="vazio">Sem notícias dos times nas fontes agora.</div>');
+  if(!(news||[]).length)return bloco('noticias',titulo,'<div class="vazio">Sem notícias dos times agora.</div>');
   return bloco('noticias',titulo,news.map(n=>`<div class="noticia">
     <a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.headline)}</a>
     <small>${esc(n.source)}${n.published?' · '+new Date(n.published).toLocaleDateString('pt-BR'):''}</small>
-    ${n.description?`<div style="color:var(--mut)">${esc(n.description)}</div>`:''}</div>`).join('')+
-    '<div class="noticia" style="text-align:center;color:var(--mut);font-size:12px">Só notícias dos times da partida, de fontes do Brasil e de fora.</div>');
+    ${n.description?`<div style="color:var(--mut)">${esc(n.description)}</div>`:''}</div>`).join(''));
 }
 
 /* ---------- análise / projeções / meu objetivo ---------- */
@@ -728,8 +734,7 @@ async function htmlAnalise(d){
     ? bloco('projecoes','Projeções estatísticas',
         projLinha(`Total de ${unidade}`,total,atualTotal)+
         projLinha(`${m.home.name} — ${unidade}`,expH,atualH)+
-        projLinha(`${m.away.name} — ${unidade}`,expA,atualA)+
-        `<div class="proj"><div class="base">Base: ${rh.length} jogos do ${esc(m.home.name)} e ${ra.length} do ${esc(m.away.name)}${fontes.length?' ('+fontes.join(' + ')+')':''}, ponderando recência, mando e força do confronto (ataque × defesa).${amostra<8?' Amostra curta: média puxada pra típica do esporte.':''} Sem odds, só estatística.</div></div>`)
+        projLinha(`${m.away.name} — ${unidade}`,expA,atualA))
     : bloco('projecoes','Projeções estatísticas',
         cadeadoHtml('Faixa provável, confiança detalhada e acompanhamento verde/vermelho são do Premium.'));
   return basico+completo;
@@ -747,8 +752,14 @@ function htmlObjetivos(d,unidade){
   const podeCriar=premium||lista.length<1;
   return bloco('objetivos','Meu objetivo nesta partida',linhas+`<div class="objetivo">
     ${podeCriar?`<div class="row">
-      <select id="obj-escopo"><option value="total">Partida toda</option>
-        <option value="home">${esc(m.home.name)}</option><option value="away">${esc(m.away.name)}</option></select>
+      <div class="seletor" id="obj-escopo" data-valor="total">
+        <button type="button" class="seletor-btn"><span>Partida toda</span><i>▾</i></button>
+        <div class="seletor-menu" hidden>
+          <button type="button" data-valor="total" class="ativo">Partida toda</button>
+          <button type="button" data-valor="home">${esc(m.home.name)}</button>
+          <button type="button" data-valor="away">${esc(m.away.name)}</button>
+        </div>
+      </div>
       <input id="obj-alvo" type="number" min="1" placeholder="Meta de ${esc(unidade)}" style="width:130px">
       <button class="btn-verde" id="obj-add">Adicionar</button></div>`
     :cadeadoHtml('No grátis é 1 objetivo por partida. Premium é ilimitado.')}
@@ -758,10 +769,21 @@ function ligarObjetivos(d){
   const m=d.match;
   document.querySelectorAll('[data-del-obj]').forEach(b=>b.onclick=()=>{
     objetivos[m.id].splice(Number(b.dataset.delObj),1);store.set('objetivos',objetivos);desenharPartida();});
+  const sel=$('#obj-escopo');
+  if(sel){
+    const btn=sel.querySelector('.seletor-btn'),menu=sel.querySelector('.seletor-menu');
+    btn.onclick=e=>{e.stopPropagation();menu.hidden=!menu.hidden;sel.classList.toggle('aberto',!menu.hidden);};
+    menu.querySelectorAll('button').forEach(o=>o.onclick=()=>{
+      sel.dataset.valor=o.dataset.valor;
+      btn.querySelector('span').textContent=o.textContent;
+      menu.querySelectorAll('button').forEach(x=>x.classList.toggle('ativo',x===o));
+      menu.hidden=true;sel.classList.remove('aberto');});
+    document.addEventListener('click',()=>{menu.hidden=true;sel.classList.remove('aberto');},{once:true});
+  }
   const add=$('#obj-add');if(!add)return;
   add.onclick=()=>{
     const alvo=Number($('#obj-alvo').value);if(!alvo)return;
-    const escopo=$('#obj-escopo').value;
+    const escopo=sel?sel.dataset.valor:'total';
     const rotulo=escopo==='total'?'Total':escopo==='home'?m.home.name:m.away.name;
     (objetivos[m.id]=objetivos[m.id]||[]).push({rotulo,alvo,escopo});
     store.set('objetivos',objetivos);desenharPartida();
@@ -797,7 +819,7 @@ async function telaClube(){
     }else if(S.clubTab==='elenco'){
       const salarios=d.roster.filter(p=>p.salary);
       const valores=premium
-        ?(salarios.length?`<div class="linha-info"><span>Folha salarial (fonte ESPN)</span><b>${salarios.length} jogadores com salário publicado</b></div>`
+        ?(salarios.length?`<div class="linha-info"><span>Folha salarial</span><b>${salarios.length} jogadores com salário publicado</b></div>`
           :'<div class="linha-info"><span>Valor de mercado do elenco</span><b id="valor-elenco">${bolinhas()}</b></div>')
         :cadeadoHtml('Valores do elenco são do Premium.');
       c.innerHTML=bloco('valores','Valores',valores)+

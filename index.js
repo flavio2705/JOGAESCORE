@@ -195,8 +195,32 @@ function statPt(x){
 }
 
 /* ---------------- detalhe da partida ---------------- */
+const EVENTO_PT={kickoff:'Início de jogo',goal:'Gol!',penaltyGoal:'Gol de pênalti!',ownGoal:'Gol contra!',
+  yellowCard:'Cartão amarelo',redCard:'Cartão vermelho',substitution:'Substituição',
+  cornerAwarded:'Escanteio',foul:'Falta',offside:'Impedimento',shotOnTarget:'Chute no gol',
+  shotOffTarget:'Chute para fora',shotBlocked:'Chute bloqueado',save:'Defesa do goleiro',
+  endRegularTime:'Fim de jogo',startSecondHalf:'Início do 2º tempo',halftime:'Intervalo',
+  penaltyMissed:'Pênalti perdido',penaltySaved:'Pênalti defendido',var:'VAR'};
 function playsOf(summary){
-  const raw=summary.plays||summary.scoringPlays||[];
+  let raw=summary.plays||summary.scoringPlays||[];
+  /* Futebol na ESPN não tem plays: tem keyEvents + commentary. Sem isso os
+     lances ficavam vazios em jogo ao vivo com gol. */
+  if(!raw.length&&(summary.keyEvents||summary.commentary)){
+    const evs=(summary.keyEvents||[]).map(p=>{
+      const tipo=(p.type&&p.type.type)||'';
+      const ath=(p.participants&&p.participants[0]&&p.participants[0].athlete)||{};
+      const nome=ath.displayName||'';
+      return {...p,text:(EVENTO_PT[tipo]||(p.type&&p.type.text)||'Lance')+(nome?' — '+nome:''),
+        type:{text:EVENTO_PT[tipo]||(p.type&&p.type.text)||''}};
+    });
+    const com=(summary.commentary||[]).filter(c=>c.text).map(c=>({
+      id:'com-'+c.sequence,period:0,clock:c.time||{},text:c.text,type:{text:''}}));
+    raw=evs.length?evs:com;
+    if(evs.length&&com.length){
+      const vistos=new Set(evs.map(e=>e.clock&&e.clock.displayValue));
+      raw=evs.concat(com.filter(c=>!vistos.has(c.clock&&c.clock.displayValue)));
+    }
+  }
   const seen=new Set(); const out=[];
   for(const p of raw){
     const text=(p.text||p.shortText||'').trim(); if(!text) continue;
