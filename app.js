@@ -716,5 +716,14 @@ window.addEventListener('scroll',()=>{clearTimeout(window._st);window._st=setTim
   atualizarConta().then(()=>render(false)); // confere teste/validade no servidor
   await render();
   const st=store.get('estado',{});if(st.scroll)window.scrollTo(0,st.scroll);
-  if('serviceWorker'in navigator){try{navigator.serviceWorker.register('sw.js');}catch(e){}}
+  if('serviceWorker'in navigator){try{
+    // força a troca quando sai versão nova: confere update ao abrir e
+    // recarrega uma vez quando o SW novo assume (sem loop)
+    let recarregou=false;
+    navigator.serviceWorker.addEventListener('controllerchange',()=>{
+      if(recarregou||sessionStorage.getItem('sw-trocou'))return;
+      recarregou=true;sessionStorage.setItem('sw-trocou','1');location.reload();});
+    const reg=await navigator.serviceWorker.register('sw.js');
+    reg.update().catch(()=>{});
+  }catch(e){}}
 })();
