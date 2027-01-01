@@ -1163,18 +1163,44 @@ function fotoJogador(p){
   const src='/api/foto-jogador?name='+encodeURIComponent(p.name||'')+'&id='+encodeURIComponent(p.id||'')+'&sport='+encodeURIComponent(S.sport||'futebol');
   return `<img src="${src}" alt="" loading="lazy" onerror="this.outerHTML='<span class=sem-foto>${ini}</span>'">`;
 }
+/* Lado do jogador na linha: código da posição diz esquerda/direita
+   (LB/LM/PE... à esquerda, RB/RM/PD... à direita, -L/-R idem). */
+function ladoPosicao(p){
+  const c=String(p.posCod||'').toUpperCase();
+  if(/-L$/.test(c)||['LB','LE','LM','ME','LW','PE','LWB','LCB','ZCE','MCE','ACI','ATCE'].includes(c))return -1;
+  if(/-R$/.test(c)||['RB','LD','RM','MD','RW','PD','RWB','RCB','ZCD','MCD','ACD','ATCD'].includes(c))return 1;
+  return 0;
+}
 function linhasFormacao(titulares,formacao){
-  const goleiro=titulares.filter(p=>p.grupo==='G'||p.position==='Goleiro');
-  const resto=titulares.filter(p=>!(p.grupo==='G'||p.position==='Goleiro'));
+  const goleiro=titulares.filter(p=>p.grupo==='Goleiros'||p.position==='Goleiro');
+  let resto=titulares.filter(p=>!(p.grupo==='Goleiros'||p.position==='Goleiro'));
+  /* Profundidade pela posição manda na linha (formationPlace é numeração
+     clássica 2=LD, 3=LE..., não ordem de linha): zagueiro/lateral atrás,
+     volante, meia, meia-atacante/ponta, centroavante na frente. Sem isso
+     o centroavante caía atrás dos meias e o ala virava zagueiro. */
+  const prof=p=>{
+    const c=String(p.posCod||'').toUpperCase();
+    if(['ZE','ZC','ZCD','ZCE','CD','CD-L','CD-R','CB','LCB','RCB','LB','LE','RB','LD','D','DF'].includes(c))return 1;
+    if(['VOL','DM','CDM'].includes(c))return 2;
+    if(['ME','MD','LM','RM','MC','MCE','MCD','CM','CM-L','CM-R','M','MF','LWB','RWB','WB'].includes(c))return 3;
+    if(['MA','AM','AM-L','AM-R','CAM','ACI','ACD'].includes(c))return 4;
+    if(['PE','PD','LW','RW','ATCE','ATCD','SA'].includes(c))return 5;
+    if(['A','CA','CF','CF-L','CF-R','ST','F','FW'].includes(c))return 6;
+    return {Defensores:1,Meias:3,Atacantes:6}[p.grupo]||3;
+  };
+  resto=[...resto].sort((a,b)=>(prof(a)-prof(b))||((a.lugar||99)-(b.lugar||99)));
   const lf=(formacao||'').split('-').map(Number).filter(n=>n>0);
   let linhas;
   if(lf.length&&lf.reduce((a,b)=>a+b,0)===resto.length){
     linhas=[];let i=0;for(const n of lf){linhas.push(resto.slice(i,i+n));i+=n;}
   }else{
-    const porPos={D:[],M:[],F:[],X:[]};
-    for(const p of resto)porPos[['D','M','F'].includes(p.grupo)?p.grupo:'X'].push(p);
-    linhas=[porPos.D,porPos.M.concat(porPos.X),porPos.F].filter(l=>l.length);
+    const ordem={Defensores:0,Meias:1,Atacantes:2};
+    const porGrupo=[[],[],[],[]];
+    for(const p of resto)porGrupo[ordem[p.grupo]!=null?ordem[p.grupo]:3].push(p);
+    linhas=porGrupo.filter(l=>l.length);
   }
+  /* dentro da linha: esquerda -> centro -> direita */
+  linhas=linhas.map(l=>[...l].sort((a,b)=>ladoPosicao(a)-ladoPosicao(b)));
   return [goleiro,...linhas].filter(l=>l.length);
 }
 function pontoCampo(p,x,y){
@@ -1182,7 +1208,7 @@ function pontoCampo(p,x,y){
   const gol=Number(st.totalGoals||0)>0, cartao=Number(st.redCards||0)>0?'vermelho':Number(st.yellowCards||0)>0?'amarelo':'';
   return `<button class="ponto-campo" data-jogador="${esc(p.name)}" title="${esc(p.name)}" style="left:${x}%;top:${y}%">
     <span class="ponto-foto">${fotoJogador(p)}${gol?'<i class="selo-gol">⚽</i>':''}${cartao?`<i class="selo-cartao ${cartao}"></i>`:''}${p.jersey?`<i class="selo-num">${esc(p.jersey)}</i>`:''}</span>
-    <small>${esc(p.name.split(/\s+/).slice(-1)[0])}</small></button>`;
+    <small class="${p.name.split(/\s+/).slice(-1)[0].length>10?'nome-longo':''}">${esc(p.name.split(/\s+/).slice(-1)[0])}</small></button>`;
 }
 function campinhoEscalacao(d){
   const [rh,ra]=d.rosters||[];
@@ -1216,12 +1242,13 @@ function htmlEscalacao(d){
   if(oficiais&&ehFutebol)html+=bloco('esc-campo','Escalação no campinho',campinhoEscalacao(d),{classe:'cartao-campinho'});
   const linha=(p,r)=>{
     const st=p.stats||{};
-    const jogou=Number(st.totalGoals||0)+Number(st.goalAssists||0)+Number(st.totalShots||0)
+    const entrou=!p.starter&&(Number(st.subIns||0)>0||Number(st.appearances||0)>0);
+    const jogou=p.starter||entrou||Number(st.totalGoals||0)+Number(st.goalAssists||0)+Number(st.totalShots||0)
       +Number(st.saves||0)+Number(st.foulsCommitted||0)+Number(st.yellowCards||0)>0;
     return `<button class="jogador-linha ${r&&!r.provavel&&!p.starter&&!jogou?'nao-jogou':''}" data-jogador="${esc(p.name)}" data-ctx='${esc(JSON.stringify({id:p.id||'',position:p.position||'',number:p.jersey||''}))}'>
       ${fotoJogador(p)}
-      <span class="info"><b>${esc(p.name)}</b><small>${esc(p.position)}${p.jersey?' · nº '+esc(p.jersey):''}</small></span>
-      ${r&&!r.provavel&&jogou?`<span class="nota">${fmt1(notaJogador(st))}</span>`:''}
+      <span class="info"><b>${esc(p.name)}</b><small>${esc(p.position)}${p.jersey?' · nº '+esc(p.jersey):''}${entrou?' · entrou':''}</small></span>
+      ${r&&!r.provavel&&jogou&&Object.keys(st).length?`<span class="nota">${fmt1(notaJogador(st))}</span>`:''}
       <span class="jogador-seta">›</span></button>`;};
   (d.rosters||[]).forEach((r,i)=>{
     const nome=times[i]?times[i].name:'Time';
@@ -1390,7 +1417,7 @@ async function htmlAnalise(d){
         <span class="proj2-centro"><b class="${bateu?'verde':''}">${esc(rotulo)}</b> <span class="proj2-total">· total ≈ ${fmt1(tot)}</span></span>
         <span class="proj2-valor dir">${fmt1(eA)}</span></div>
       <div class="proj2-selo">${selo}</div>
-      <div class="proj2-agora">agora: <b class="${aH>=eH?'verde':''}">${nomeTimeHtml(m.home,abH)} ${fmt1(aH)}${marca(aH,eH)}</b> · <b class="${bateu?'verde':''}">total ${fmt1(atualTot)}</b> · <b class="${aA>=eA?'verde':''}">${nomeTimeHtml(m.away,abA)} ${fmt1(aA)}${marca(aA,eA)}</b></div>
+      <div class="proj2-agora">agora: <b class="${aH>=eH?'verde':''}">${esc(abH)} ${fmt1(aH)}${marca(aH,eH)}</b> · <b class="${bateu?'verde':''}">total ${fmt1(atualTot)}</b> · <b class="${aA>=eA?'verde':''}">${esc(abA)} ${fmt1(aA)}${marca(aA,eA)}</b></div>
       <span class="progresso"><i style="width:${Math.min(100,tot?atualTot/tot*100:0)}%"></i></span>
       <div class="proj2-faixa">faixa provável do total: ${faixa(tot,sigmaTot).replace('–',' a ')}${detalhe?' · '+detalhe:''}</div>
     </div>`;
@@ -1410,10 +1437,12 @@ async function htmlAnalise(d){
       pH*=(1-pE);pA*=(1-pE);}
   }
   const pct=x=>Math.round(x*100)+'%';
-  const seg=(cls,rotulo,p,time)=>`<span style="flex:${Math.max(p*100,1)}" class="${cls}">${time?nomeTimeHtml(time,rotulo):esc(rotulo)} ${pct(p)}</span>`;
-  const probabilidades=seg('bp-h',m.home.abbr||m.home.name,pH,m.home)
-    +(mod.empate?seg('bp-e','Empate',pE):'')
-    +seg('bp-a',m.away.abbr||m.away.name,pA,m.away);
+  /* Barra limpa, só o %: escudo+sigla vão uma vez só, na linha de cima —
+     escudo dentro da barra e sigla duplicada era o "enrolado" do início. */
+  const seg=(cls,p)=>`<span style="flex:${Math.max(p*100,1)}" class="${cls}">${pct(p)}</span>`;
+  const probabilidades=seg('bp-h',pH)+(mod.empate?seg('bp-e',pE):'')+seg('bp-a',pA);
+  const probRotulos=`<div class="prob-rotulos"><span>${nomeTimeHtml(m.home,abH)}</span>${
+    mod.empate?'<span class="prob-empate">Empate</span>':''}<span>${nomeTimeHtml(m.away,abA)}</span></div>`;
   /* placares mais prováveis na escala do esporte */
   const placares=[];
   if(mod.poisson){
@@ -1434,8 +1463,10 @@ async function htmlAnalise(d){
   }
   placares.sort((a,b)=>b[0]-a[0]);
   const pctPlacar=pr=>pr>=.095?Math.round(pr*100)+'%':fmt1(pr*100)+'%';
-  const placaresHtml=`<div class="placares-provaveis">Placares mais prováveis: <b>${
-    placares.slice(0,3).map(([pr,i,j])=>`${nomeTimeHtml(m.home,m.home.abbr||m.home.name)} ${i} × ${j} ${nomeTimeHtml(m.away,m.away.abbr||m.away.name)} (${pctPlacar(pr)})`).join(' · ')}</b></div>`;
+  const placaresHtml=`<div class="placares-provaveis">
+    <div class="placares-rotulo">Placares mais prováveis · ${nomeTimeHtml(m.home,abH)} × ${nomeTimeHtml(m.away,abA)}</div>
+    <div class="placares-grade">${placares.slice(0,3).map(([pr,i,j])=>
+      `<span class="placar-chip"><b>${i} × ${j}</b><small>${pctPlacar(pr)}</small></span>`).join('')}</div></div>`;
   const sigmaTotal=mod.sigma*Math.SQRT2;
   const faixaTotalTxt=m.sport==='futebol'
     ?`${Math.max(0,Math.round(total-0.85*sigmaTotal))} a ${Math.round(total+0.85*sigmaTotal)} ${unidade}`
@@ -1444,10 +1475,13 @@ async function htmlAnalise(d){
     :` · <b class="${atualTotal>=total?'verde':''}">agora ${Number.isInteger(atualTotal)?atualTotal:fmt1(atualTotal)}${atualTotal>=total?' ✓ bateu':''}</b>`;
   const basico=bloco('analise-basica',m.state==='pre'?'Análise do confronto':'Análise (como chegavam)',
     `<div class="analise-corpo"><div class="favorito">Favorito pelos números: <span>${fav==='Equilíbrio'?esc(fav):nomeTimeHtml(expH>expA?m.home:m.away,fav)}</span></div>
+     ${probRotulos}
      <div class="barra-prob">${probabilidades}</div>
-     <div class="expectativa">Expectativa de ${unidade}: <b>${nomeTimeHtml(m.home,abH)} ${fmt1(expH)} × ${fmt1(expA)} ${nomeTimeHtml(m.away,abA)}</b> · total ≈ ${fmt1(total)} ${unidade}${agoraTxt}</div>
+     <div class="expectativa"><span class="expectativa-rotulo">Expectativa de ${unidade}</span>
+       <span class="expectativa-placar"><span class="exp-lado">${nomeTimeHtml(m.home,abH)}</span><b>${fmt1(expH)} × ${fmt1(expA)}</b><span class="exp-lado dir">${nomeTimeHtml(m.away,abA)}</span></span>
+       <span class="expectativa-total">total ≈ ${fmt1(total)} ${unidade}${agoraTxt}</span></div>
      ${premium?`<div class="pills-premium"><span class="pill-faixa">Faixa provável do total: ${faixaTotalTxt}</span><span class="pill-conf ${conf>=75?'alta':conf>=60?'media':'baixa'}">Confiança da projeção: ${conf>=75?'alta':conf>=60?'média':'baixa'}</span></div>
-     <p class="metodologia">Projeção cruzando ${amostraTxt}, confronto direto, desfalques, descanso e calendário, clima, tabela e motivação, ritmo por tempo. É leitura dos números pra acompanhar o jogo — não é garantia de resultado.</p>`
+     <p class="metodologia">Projeção cruzando ${amostraTxt}, confronto direto, desfalques e calendário. Leitura dos números pra acompanhar o jogo — não é garantia de resultado.</p>`
        :`<div class="pill-cadeado-wrap"><span class="pill-cadeado"><span class="pill-cadeado-icone">${ICO.cadeado}</span>Faixa provável e confiança no Premium</span></div>`}
     </div>`,{dentro:true,classe:'cartao-analise'});
   /* linhas extras por esporte: média de temporada do time; sem fonte,
@@ -1487,7 +1521,7 @@ async function htmlAnalise(d){
     const [aH,aA]=atualStat(busca);
     const sigma=Math.max(.6,(eH+eA)*.24);
     linhasProj+=projStat(rotulo,eH,eA,aH,aA,sigma,
-      `${nomeTimeHtml(m.home,abH)} ${fmt1(eH)} a favor — ${nomeTimeHtml(m.away,abA)} ${fmt1(eA)} a favor (amostra ponderada)`);
+      `${esc(abH)} ${fmt1(eH)} a favor — ${esc(abA)} ${fmt1(eA)} a favor (amostra ponderada)`);
   }
   if(m.sport==='futebol'){
     const pAmbos=(1-Math.exp(-expH))*(1-Math.exp(-expA))*100;

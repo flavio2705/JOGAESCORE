@@ -1140,3 +1140,78 @@ table.tabela td.time button{min-width:0}
 @media(max-width:400px){.ao-vivo-txt{font-size:8px;letter-spacing:0}}
 table.tabela td.time button{text-align:left}
 .sem-escudo,.liga-logo-fallback{overflow:hidden}
+
+/* ================= v21: logo em destaque, escalações e análise limpa ================= */
+/* Logo do JogaêScore com presença: selo maior com brilho, nome maior,
+   sempre inteiro no celular (nada de sumir o nome em tela estreita). */
+.logo{gap:9px;flex:none;min-width:max-content}
+.logo-selo{width:44px;height:44px;font-size:25px;border-radius:13px;
+  box-shadow:0 6px 18px rgba(34,197,94,.45),inset 0 1px 0 rgba(255,255,255,.35)}
+.logo-ponto{width:9px;height:9px;top:5px;right:5px;box-shadow:0 0 0 2px rgba(11,15,20,.35)}
+.logo-nome{display:inline;font-size:21px;letter-spacing:-.02em;white-space:nowrap;
+  text-shadow:0 2px 14px rgba(34,197,94,.25)}
+@media(max-width:560px){
+  #topo{padding:9px 10px;gap:6px}
+  .logo-selo{width:42px;height:42px;font-size:24px;border-radius:12px}
+  .logo-nome{font-size:19px}
+  .topo-acoes{gap:5px}
+  .icone-btn{width:34px;height:34px;flex:none}
+  .conta-btn{height:34px;font-size:11px;padding:0 9px;max-width:none}
+  .premium-btn{height:34px;font-size:11px;padding:0 10px}
+}
+@media(max-width:400px){
+  .logo-selo{width:38px;height:38px;font-size:22px;border-radius:11px}
+  .logo-nome{font-size:17px}
+  .icone-btn{width:31px;height:31px}
+  .conta-btn{font-size:10.5px;padding:0 7px}
+  .premium-btn{font-size:10.5px;padding:0 8px}
+}
+@media(max-width:360px){
+  .logo{gap:6px}
+  .logo-selo{width:34px;height:34px;font-size:20px}
+  .logo-nome{font-size:15.5px}
+  .conta-btn{padding:0 6px}
+  .premium-btn{padding:0 7px}
+}
+/* campinho: nome inteiro do jogador, quebrando em até 2 linhas */
+.ponto-campo{width:76px}
+.ponto-campo small{max-width:76px;white-space:normal;overflow:visible;
+  text-overflow:clip;line-height:1.15;text-align:center;overflow-wrap:break-word}
+.pill-time{display:inline-flex;align-items:center;gap:6px;border-radius:999px}
+.pill-time img,.pill-time .sem-escudo{width:20px;height:20px;flex:none}
+.elenco-cab .sem-escudo{width:30px;height:30px;flex:none}
+/* análise: leitura limpa de cara */
+.prob-rotulos{display:flex;justify-content:space-between;align-items:center;
+  margin-top:14px;font-size:13px;font-weight:800}
+.prob-rotulos .prob-empate{color:var(--mut);font-weight:700}
+.prob-rotulos .nome-com-logo .escudo-img,.prob-rotulos .sem-escudo{width:20px;height:20px}
+.barra-prob{margin-top:6px}
+.barra-prob span{display:grid;place-items:center}
+.expectativa{display:flex;flex-direction:column;align-items:center;gap:2px;margin-top:16px}
+.expectativa-rotulo{font-size:12px;font-weight:700;text-transform:uppercase;
+  letter-spacing:.04em;color:var(--mut)}
+.expectativa-placar{display:flex;align-items:center;gap:12px}
+.expectativa-placar b{font-family:Archivo,system-ui,sans-serif;font-size:28px;
+  font-weight:800;font-variant-numeric:tabular-nums;color:var(--txt)}
+.exp-lado{font-size:13px;font-weight:800}
+.exp-lado .nome-com-logo .escudo-img,.exp-lado .sem-escudo{width:22px;height:22px}
+.expectativa-total{font-size:13.5px;color:var(--mut)}
+.expectativa-total b{font-size:13.5px}
+.placares-provaveis{padding:10px 0 2px}
+.placares-rotulo{font-size:13px;color:var(--mut);font-weight:600;
+  display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap}
+.placares-rotulo .nome-com-logo{font-weight:800;color:var(--txt)}
+.placares-rotulo .escudo-img,.placares-rotulo .sem-escudo{width:18px;height:18px}
+.placares-grade{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.placar-chip{background:var(--card2);border-radius:12px;padding:10px 4px;
+  display:flex;flex-direction:column;align-items:center;gap:1px}
+.placar-chip b{font-family:Archivo,system-ui,sans-serif;font-size:19px;font-weight:800;
+  font-variant-numeric:tabular-nums;color:var(--txt)}
+.placar-chip small{font-size:12px;font-weight:700;color:var(--verde)}
+.proj-colunas{grid-template-columns:72px 1fr 72px;align-items:center}
+.proj-colunas .nome-com-logo{font-size:13px}
+.ponto-campo{width:88px}
+.ponto-campo small{max-width:88px;overflow-wrap:normal;word-break:normal}
+.ponto-campo small.nome-longo{font-size:9px;letter-spacing:-.02em}
+.favorito{font-size:16.5px;line-height:1.35}
+.favorito .nome-com-logo{display:inline-flex;vertical-align:middle}

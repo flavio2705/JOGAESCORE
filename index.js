@@ -315,12 +315,21 @@ function statPt(x){
    basquete). Misturar gerava "GOLEIROS: Trae Young" na NBA. */
 const POS_POR_ESPORTE={
  futebol:{pos:{G:'Goleiro',GK:'Goleiro',ZE:'Zagueiro',ZCD:'Zagueiro',ZCE:'Zagueiro',ZC:'Zagueiro',
+   CD:'Zagueiro','CD-L':'Zagueiro','CD-R':'Zagueiro',CB:'Zagueiro',LCB:'Zagueiro',RCB:'Zagueiro',
    LB:'Lateral esquerdo',LE:'Lateral esquerdo',RB:'Lateral direito',LD:'Lateral direito',
-   D:'Defensor',DF:'Defensor',VOL:'Volante',MC:'Meia',ME:'Meia',MD:'Meia',MA:'Meia-atacante',
-   M:'Meia',MF:'Meia',PE:'Ponta esquerda',PD:'Ponta direita',A:'Atacante',CA:'Centroavante',
+   LWB:'Ala esquerdo',RWB:'Ala direito',WB:'Ala',D:'Defensor',DF:'Defensor',
+   VOL:'Volante',DM:'Volante',CDM:'Volante',MC:'Meia central',MCE:'Meia central',MCD:'Meia central',
+   CM:'Meia central','CM-L':'Meia central','CM-R':'Meia central',
+   ME:'Meia esquerda',MD:'Meia direita',LM:'Meia esquerda',RM:'Meia direita',
+   MA:'Meia-atacante',AM:'Meia-atacante','AM-L':'Meia-atacante','AM-R':'Meia-atacante',CAM:'Meia-atacante',
+   M:'Meia',MF:'Meia',PE:'Ponta esquerda',PD:'Ponta direita',LW:'Ponta esquerda',RW:'Ponta direita',
+   A:'Atacante',CA:'Centroavante',CF:'Centroavante','CF-L':'Atacante','CF-R':'Atacante',
+   ACI:'Atacante',ACD:'Atacante',ATCE:'Atacante',ATCD:'Atacante',SA:'Segundo atacante',ST:'Centroavante',
    F:'Atacante',FW:'Atacante',SUB:'Reserva'},
-  grupos:[['Goleiros',['G','GK']],['Defensores',['ZE','ZCD','ZCE','ZC','LB','LE','RB','LD','D','DF']],
-   ['Meias',['VOL','MC','ME','MD','MA','M','MF']],['Atacantes',['PE','PD','A','CA','F','FW']]]},
+  grupos:[['Goleiros',['G','GK']],
+   ['Defensores',['ZE','ZCD','ZCE','ZC','CD','CD-L','CD-R','CB','LCB','RCB','LB','LE','RB','LD','LWB','RWB','WB','D','DF']],
+   ['Meias',['VOL','DM','CDM','MC','MCE','MCD','CM','CM-L','CM-R','ME','MD','LM','RM','MA','AM','AM-L','AM-R','CAM','M','MF']],
+   ['Atacantes',['PE','PD','LW','RW','A','CA','CF','CF-L','CF-R','ACI','ACD','ATCE','ATCD','SA','ST','F','FW']]]},
  basquete:{pos:{PG:'Armador',SG:'Ala-armador',SF:'Ala',PF:'Ala-pivô',C:'Pivô',G:'Armador',F:'Ala',
    A:'Ala','G-F':'Armador/ala','F-G':'Ala/armador','F-C':'Ala-pivô','C-F':'Pivô/ala'},
   grupos:[['Armadores',['PG','G','SG','G-F','F-G']],['Alas',['SF','F','A','PF','F-C']],['Pivôs',['C','C-F']]]},
@@ -875,10 +884,15 @@ async function getMatch(sport,league,id){
         position:posPt(sport,((a.athlete||{}).position||{}).abbreviation||''), starter:!!a.starter,
         stats:a.stats||[], headshot:((a.athlete||{}).headshot||{}).href||''}))}))}));
   let rosters=(s.rosters||[]).map(r=>({teamId:String((r.team||{}).id||''), formation:r.formation||'', provavel:false,
-    roster:(r.roster||[]).map(p=>({id:String((p.athlete||{}).id||''),name:(p.athlete||{}).displayName||'',
-      position:posPt(sport,(p.position||{}).abbreviation||''), grupo:grupoPos(sport,(p.position||{}).abbreviation||''), jersey:p.jersey||'', starter:!!p.starter,
+    roster:(r.roster||[]).map(p=>{
+      /* posição no esquema (formationPlace) manda na ordem do campinho;
+         código cru (CD-L, MCE...) manda no lado esquerdo/direito da linha */
+      const cod=(p.position||{}).abbreviation||'';
+      return {id:String((p.athlete||{}).id||''),name:(p.athlete||{}).displayName||'',
+      position:posPt(sport,cod), grupo:grupoPos(sport,cod), posCod:cod,
+      lugar:Number(p.formationPlace)||0, jersey:p.jersey||'', starter:!!p.starter,
       headshot:((p.athlete||{}).headshot||{}).href||'',
-      stats:Object.fromEntries((p.stats||[]).map(x=>[x.name,x.displayValue])) }))}));
+      stats:Object.fromEntries((p.stats||[]).map(x=>[x.name,x.displayValue])) };})}));
   /* Escalação oficial ainda não saiu (jogo futuro): mostra o ELENCO dos dois
      times como escalação provável, igual ao app de dentro — nunca bloco vazio. */
   const fotoFallback=(sport2,athId)=>sport2==='futebol'&&athId?`https://a.espncdn.com/i/headshots/soccer/players/full/${athId}.png`:'';
@@ -900,6 +914,37 @@ async function getMatch(sport,league,id){
     const completos=await Promise.all(ids.map((tid,i)=>
       (rosters[i]&&rosters[i].roster.length)?rosters[i]:elencoDe(tid)));
     rosters=completos;
+  }
+  /* Banco vinha só como "Reserva" (ESPN manda SUB pra quem não é titular):
+     a posição de verdade vem do elenco do time, casada pelo id. */
+  if(rosters.some(r=>r.roster.some(p=>p.posCod==='SUB'||p.position==='Reserva'||!p.position))){
+    const ids=[base.home.id,base.away.id];
+    const elencos=await Promise.all(ids.map(tid=>elencoDe(tid).catch(()=>null)));
+    rosters.forEach((r,i)=>{
+      const porId=new Map(((elencos[i]||{}).roster||[]).map(p=>[p.id,p]));
+      for(const p of r.roster){
+        if(p.posCod!=='SUB'&&p.position&&p.position!=='Reserva')continue;
+        const real=porId.get(p.id);
+        if(real&&real.position){p.position=real.position;p.grupo=real.grupo;}
+      }
+    });
+  }
+  /* Esporte sem roster oficial na ESPN (NBA/FA/hóquei...): o boxscore diz
+     quem é titular — marca no elenco em vez de chamar tudo de "provável"
+     com o jogo já rolando. */
+  if(rosters.some(r=>r.provavel)&&players.length){
+    rosters.forEach(r=>{
+      const box=players.find(t=>String(t.teamId)===String(r.teamId))||{};
+      const titulares=new Set();
+      for(const g of box.groups||[])
+        for(const a of g.athletes||[])if(a.starter)titulares.add(a.id);
+      if(!titulares.size)return;
+      for(const p of r.roster)p.starter=titulares.has(p.id);
+      r.provavel=false;
+      r.roster.sort((a,b)=>(b.starter-a.starter)
+        ||(ordemGrupo(sport,a.grupo)-ordemGrupo(sport,b.grupo))
+        ||((Number(a.jersey)||99)-(Number(b.jersey)||99)));
+    });
   }
   for(const r of rosters)for(const p of r.roster)if(!p.headshot)p.headshot=fotoFallback(sport,p.id);
   const injuriesEspn=(s.injuries||[]).map(t=>({team:(t.team||{}).displayName||'',
