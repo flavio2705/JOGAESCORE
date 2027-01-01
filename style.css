@@ -1,0 +1,111 @@
+:root{--bg:#0b0f14;--card:#141b24;--card2:#1a232f;--txt:#eef3f8;--mut:#93a3b5;--verde:#22c55e;--verde2:#16a34a;--vermelho:#ef4444;--ouro:#f5c518;--linha:#223041}
+*{box-sizing:border-box}html,body{margin:0;padding:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+#topo{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;gap:8px;position:sticky;top:0;background:var(--bg);z-index:20}
+.logo{display:flex;align-items:center;gap:8px}
+.logo-selo{position:relative;background:linear-gradient(135deg,var(--verde),var(--verde2));color:#fff;font-weight:900;font-style:italic;font-size:22px;width:38px;height:38px;display:grid;place-items:center;border-radius:10px;transform:skewX(-8deg)}
+.logo-ponto{position:absolute;top:4px;right:4px;width:8px;height:8px;border-radius:50%;background:var(--vermelho);animation:pulsa 1.2s infinite}
+@keyframes pulsa{50%{opacity:.35}}
+.logo-nome{font-size:21px;font-weight:800;font-style:italic}.logo-nome strong{color:var(--verde)}.logo-nome i{color:var(--vermelho);font-style:normal}
+.topo-acoes{display:flex;align-items:center;gap:8px}.atualizado{color:var(--mut);font-size:12px}
+.icone-btn{background:var(--card2);border-radius:50%;width:36px;height:36px;font-size:16px}
+.premium-btn{background:linear-gradient(135deg,#f5c518,#d97706);color:#1a1200;font-weight:800;border-radius:999px;padding:8px 14px;font-size:13px}
+.premium-btn.ativo{outline:2px solid var(--ouro)}
+#esportes{display:flex;gap:8px;overflow-x:auto;padding:4px 14px 10px;scrollbar-width:none}
+#esportes::-webkit-scrollbar{display:none}
+.chip{background:var(--card2);color:var(--mut);padding:9px 16px;border-radius:999px;font-weight:700;white-space:nowrap}
+.chip.ativo{background:var(--verde);color:#04150a}
+#abas{display:flex;gap:4px;padding:0 10px;border-bottom:1px solid var(--linha)}
+#abas button{flex:1;padding:12px 4px;color:var(--mut);font-weight:700;border-bottom:3px solid transparent}
+#abas button.ativo{color:var(--txt);border-bottom-color:var(--verde)}
+main{padding:12px 14px 90px;max-width:760px;margin:0 auto}
+.carregando,.vazio{color:var(--mut);text-align:center;padding:40px 10px}
+.dia-nav{display:flex;align-items:center;justify-content:space-between;margin:4px 0 10px}
+.dia-nav button{background:var(--card2);width:38px;height:38px;border-radius:50%;font-size:18px}
+.dia-nav .dia{text-align:center;font-weight:800}.dia-nav .dia small{display:block;color:var(--mut);font-weight:600}
+.filtros{display:flex;gap:8px;margin-bottom:12px}
+.filtros button{background:var(--card2);color:var(--mut);padding:8px 16px;border-radius:999px;font-weight:700}
+.filtros button.ativo{background:#fff;color:#000}
+.bloco{margin-bottom:16px}
+.bloco-cab{display:flex;align-items:center;justify-content:space-between;padding:8px 2px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;font-size:13px;color:var(--mut)}
+.setinha{background:var(--card2);width:30px;height:30px;border-radius:50%;color:var(--mut);font-size:14px;flex:none}
+.cartao{background:var(--card);border-radius:16px;overflow:hidden}
+.jogo{display:grid;grid-template-columns:64px 1fr auto;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--linha);width:100%;text-align:left}
+.jogo:last-child{border-bottom:0}
+.jogo .quando{color:var(--mut);font-size:12px;font-weight:700}
+.jogo .quando .vivo{color:var(--vermelho)}
+.time-linha{display:flex;align-items:center;gap:9px;padding:3px 0;min-width:0}
+.time-linha img{width:26px;height:26px;object-fit:contain;flex:none}
+.time-linha .nome{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.time-linha.perdedor .nome{color:var(--mut)}
+.estrela{color:var(--mut);font-size:16px;padding:2px}.estrela.fav{color:var(--ouro)}
+.placar-col{display:flex;flex-direction:column;gap:6px;text-align:right;min-width:44px}
+.placar-col span{font-size:19px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.placar-col span.perdedor{color:var(--mut);font-weight:600}
+.placar-topo{text-align:center;padding:18px 10px}
+.placar-topo .liga{color:var(--mut);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.placar-times{display:flex;align-items:center;justify-content:space-around;margin-top:12px;gap:6px}
+.placar-times .lado{flex:1;min-width:0}.placar-times img{width:56px;height:56px;object-fit:contain}
+.placar-times .nome{font-weight:700;margin-top:6px}
+.placar-grande{font-size:44px;font-weight:900;white-space:nowrap;font-variant-numeric:tabular-nums}
+.status-jogo{color:var(--mut);font-weight:700;margin-top:6px}.status-jogo .vivo{color:var(--vermelho)}
+.mini-aba{display:flex;gap:8px;overflow-x:auto;padding:10px 0;scrollbar-width:none}
+.mini-aba::-webkit-scrollbar{display:none}
+.mini-aba button{background:var(--card2);color:var(--mut);padding:8px 15px;border-radius:999px;font-weight:700;white-space:nowrap}
+.mini-aba button.ativo{background:var(--verde);color:#04150a}
+.linha-info{display:flex;justify-content:space-between;gap:12px;padding:11px 14px;border-bottom:1px solid var(--linha)}
+.linha-info:last-child{border-bottom:0}.linha-info b{text-align:right}.linha-info span{color:var(--mut)}
+.stat-linha{padding:10px 14px;border-bottom:1px solid var(--linha)}
+.stat-linha:last-child{border-bottom:0}
+.stat-nums{display:flex;justify-content:space-between;font-weight:800}
+.stat-nome{text-align:center;color:var(--mut);font-size:12px;font-weight:700;text-transform:uppercase}
+.barra{display:flex;height:6px;border-radius:3px;overflow:hidden;background:var(--card2);margin-top:6px}
+.barra i{background:var(--verde);display:block}.barra b{background:#3b82f6;display:block}
+.lance{display:grid;grid-template-columns:56px 40px 1fr auto;gap:9px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--linha)}
+.lance:last-child{border-bottom:0}.lance .tempo{color:var(--mut);font-weight:700;font-size:13px;white-space:nowrap}
+.lance img{width:34px;height:34px;border-radius:50%;object-fit:cover;background:var(--card2)}
+.lance .selo{background:var(--verde);color:#04150a;font-weight:900;font-size:11px;padding:3px 8px;border-radius:6px}
+.lance.comum{opacity:.75}.lance .placar-momento{font-weight:800;white-space:nowrap}
+.separador{padding:8px 14px;color:var(--mut);font-size:12px;font-weight:800;text-transform:uppercase;background:var(--card2)}
+.campo{border-radius:16px;overflow:hidden;margin-bottom:14px}
+.campo svg{display:block;width:100%;height:auto}
+.jogador-linha{display:flex;align-items:center;gap:11px;padding:10px 14px;border-bottom:1px solid var(--linha);width:100%;text-align:left}
+.jogador-linha:last-child{border-bottom:0}
+.jogador-linha img{width:42px;height:42px;border-radius:50%;object-fit:cover;background:var(--card2);flex:none}
+.jogador-linha .sem-foto{width:42px;height:42px;border-radius:50%;background:var(--card2);display:grid;place-items:center;font-weight:800;color:var(--mut);flex:none}
+.jogador-linha .info{flex:1;min-width:0}.jogador-linha .info small{color:var(--mut);display:block}
+.jogador-linha .num{font-size:20px;font-weight:900;color:var(--verde)}
+.proj{padding:12px 14px;border-bottom:1px solid var(--linha)}.proj:last-child{border-bottom:0}
+.proj .cab{display:flex;justify-content:space-between;font-weight:700}
+.proj .base{color:var(--mut);font-size:12px;margin-top:3px}
+.proj .progresso{height:7px;background:var(--card2);border-radius:4px;margin-top:8px;overflow:hidden}
+.proj .progresso i{display:block;height:100%;background:var(--verde)}
+.proj.bateu{color:#4ade80}.proj.nao-bateu{color:#f87171}
+.cadeado{padding:20px 14px;text-align:center;color:var(--mut)}
+.cadeado button{margin-top:10px;background:linear-gradient(135deg,#f5c518,#d97706);color:#1a1200;font-weight:800;border-radius:999px;padding:10px 18px}
+.objetivo{padding:14px}.objetivo input,.objetivo select{background:var(--card2);color:var(--txt);border:1px solid var(--linha);border-radius:10px;padding:10px;font:inherit}
+.objetivo .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.btn-verde{background:var(--verde);color:#04150a;font-weight:800;border-radius:999px;padding:10px 18px}
+.noticia{padding:12px 14px;border-bottom:1px solid var(--linha)}.noticia:last-child{border-bottom:0}
+.noticia a{color:var(--txt);font-weight:700;text-decoration:none}.noticia small{color:var(--mut);display:block;margin-top:4px}
+table.tabela{width:100%;border-collapse:collapse;font-size:14px}
+table.tabela td,table.tabela th{padding:9px 8px;border-bottom:1px solid var(--linha);text-align:center}
+table.tabela td.time{text-align:left;font-weight:600}
+table.tabela img{width:22px;height:22px;object-fit:contain;vertical-align:-6px;margin-right:7px}
+.busca-input{width:100%;background:var(--card);border:1px solid var(--linha);color:var(--txt);border-radius:14px;padding:14px;font:inherit;font-size:16px}
+#toast{position:fixed;left:14px;right:14px;bottom:18px;background:var(--verde);color:#04150a;font-weight:800;border-radius:14px;padding:14px;z-index:60;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:50;overflow-y:auto;padding:18px 12px}
+.modal-cartao{background:var(--card);border-radius:20px;max-width:640px;margin:0 auto;padding:18px}
+.modal-cartao .fechar{float:right;background:var(--card2);width:34px;height:34px;border-radius:50%}
+.ficha-topo{text-align:center}.ficha-topo img{width:110px;height:110px;border-radius:50%;object-fit:cover;background:var(--card2)}
+.stats-grandes{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:8px;margin:12px 0}
+.stats-grandes div{background:var(--card2);border-radius:14px;padding:12px 6px;text-align:center}
+.stats-grandes b{font-size:26px;display:block}.stats-grandes span{color:var(--mut);font-size:11px;font-weight:700;text-transform:uppercase}
+.premium-lista{list-style:none;padding:0}.premium-lista li{padding:9px 0;border-bottom:1px solid var(--linha)}
+.preco{font-size:34px;font-weight:900;text-align:center}.preco small{font-size:14px;color:var(--mut)}
+.forma{display:inline-flex;gap:4px}.forma i{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:900}
+.forma .V{background:var(--verde);color:#04150a}.forma .E{background:#475569}.forma .D{background:var(--vermelho)}
+.voltar{background:var(--card2);border-radius:999px;padding:8px 16px;font-weight:700;margin-bottom:10px}
+.btn-claro{background:var(--card2);color:var(--txt);font-weight:700;border-radius:999px;padding:10px 18px}
+.form-conta{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.form-conta input{background:var(--card2);color:var(--txt);border:1px solid var(--linha);border-radius:12px;padding:13px;font:inherit;font-size:16px;width:100%;box-sizing:border-box}

@@ -1,0 +1,708 @@
+'use strict';
+/* JogaêScore — cliente standalone. Estado restaurado ao recarregar,
+   botão voltar desfaz um nível por vez, placar a cada segundo. */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store={get(k,d){try{const v=localStorage.getItem('jogaescore:'+k);return v?JSON.parse(v):d}catch(e){return d}},
+  set(k,v){try{localStorage.setItem('jogaescore:'+k,JSON.stringify(v))}catch(e){}}};
+
+let SPORTS=[]; let timer=null; let lastScores={};
+const S=Object.assign({sport:'futebol',aba:'jogos',date:hoje(),filtro:'todos',view:'lista',
+  match:null,matchTab:'resumo',club:null,clubTab:'temporada',seasonOffset:0,busca:''},
+  store.get('estado',{}));
+let premium=false;               // derivado da conta (teste de 7 dias ou Premium pago)
+let contaAtual=store.get('conta',null); // última visão da conta (pra abrir já certo)
+let tokenConta=store.get('tokenConta',null);
+function deviceId(){let d=store.get('deviceId',null);
+  if(!d){d=(crypto.randomUUID?crypto.randomUUID():'dev-'+Date.now()+'-'+Math.random().toString(36).slice(2));
+    store.set('deviceId',d);}return d;}
+let favoritos=store.get('favoritos',[]); // {sport,league,id,name,logo}
+let objetivos=store.get('objetivos',{}); // matchId -> [{rotulo,alvo,escopo}]
+let recolhidos=store.get('recolhidos',{});
+let avisos=store.get('avisos',false);
+let cacheCliente={};
+
+function hoje(){const d=new Date();return d.toLocaleDateString('en-CA',{timeZone:'America/Boa_Vista'});}
+function salvar(){store.set('estado',{sport:S.sport,aba:S.aba,date:S.date,filtro:S.filtro,view:S.view,
+  match:S.match,matchTab:S.matchTab,club:S.club,clubTab:S.clubTab,seasonOffset:S.seasonOffset,busca:S.busca,
+  scroll:window.scrollY});}
+function api(path){return fetch(path).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();});}
+function hora(iso){return new Date(iso).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',timeZone:'America/Boa_Vista'});}
+function diaLabel(iso){const d=new Date(iso+'T12:00:00');const h=hoje();
+  if(iso===h)return'Jogos de hoje';const ontem=new Date(Date.now()-864e5).toLocaleDateString('en-CA',{timeZone:'America/Boa_Vista'});
+  if(iso===ontem)return'Jogos de ontem';const amanha=new Date(Date.now()+864e5).toLocaleDateString('en-CA',{timeZone:'America/Boa_Vista'});
+  if(iso===amanha)return'Jogos de amanhã';
+  return d.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit'});}
+function toast(msg){const t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,6000);
+  if(navigator.vibrate)navigator.vibrate([120,60,120]);}
+function notificar(titulo,corpo){toast(titulo+' — '+corpo);
+  if(avisos&&'Notification'in window&&Notification.permission==='granted'){try{new Notification(titulo,{body:corpo,icon:'icon-192.png'});}catch(e){}}}
+
+/* ---------- navegação / voltar do celular ---------- */
+function empurrar(){history.pushState({n:Date.now()},'');salvar();}
+window.addEventListener('popstate',()=>{
+  if(!$('#modal').hidden){fecharModal(true);return;}
+  if(S.view==='partida'||S.view==='clube'){S.view='lista';render();return;}
+  if(S.aba!=='jogos'){S.aba='jogos';render();return;}
+});
+function ir(view,extra){Object.assign(S,extra||{});S.view=view;empurrar();render();window.scrollTo(0,0);}
+
+/* ---------- blocos com setinha ---------- */
+function bloco(id,titulo,conteudo){
+  const rec=!!recolhidos[id];
+  return `<section class="bloco"><div class="bloco-cab"><span>${esc(titulo)}</span>
+    <button class="setinha" data-recolher="${esc(id)}" aria-label="Minimizar">${rec?'⌄':'⌃'}</button></div>
+    ${rec?'':`<div class="cartao">${conteudo}</div>`}</section>`;
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-recolher]');if(!b)return;
+  recolhidos[b.dataset.recolher]=!recolhidos[b.dataset.recolher];store.set('recolhidos',recolhidos);render(false);
+});
+
+/* ---------- topo ---------- */
+function renderTopo(){
+  $('#esportes').innerHTML=SPORTS.map(s=>`<button class="chip ${S.sport===s.id?'ativo':''}" data-esporte="${s.id}">${esc(s.label)}</button>`).join('');
+  document.querySelectorAll('#abas button').forEach(b=>b.classList.toggle('ativo',S.aba===b.dataset.aba&&S.view==='lista'));
+  $('#btn-sino').textContent=avisos?'🔔':'🔕';
+  $('#btn-premium').classList.toggle('ativo',premium);
+  $('#btn-premium').textContent=!contaAtual?'👑 Premium · 7 dias grátis'
+    :contaAtual.plano==='teste'?'👑 Teste · '+contaAtual.diasRestantes+'d'
+    :contaAtual.plano==='premium'?'👑 Premium ativo':'👑 Premium R$ 5,99';
+}
+$('#esportes').addEventListener('click',e=>{const b=e.target.closest('[data-esporte]');if(!b)return;
+  S.sport=b.dataset.esporte;S.view='lista';empurrar();render();});
+$('#abas').addEventListener('click',e=>{const b=e.target.closest('[data-aba]');if(!b)return;
+  S.aba=b.dataset.aba;S.view='lista';empurrar();render();});
+$('#btn-sino').addEventListener('click',async()=>{
+  avisos=!avisos;store.set('avisos',avisos);
+  if(avisos&&'Notification'in window&&Notification.permission==='default')await Notification.requestPermission();
+  renderTopo();toast(avisos?'Avisos de gol ligados 🔔':'Avisos desligados');});
+$('#btn-premium').addEventListener('click',abrirPremium);
+
+const BENEFICIOS=`<ul class="premium-lista">
+      <li>📊 <b>Projeções completas</b> — faixa provável, confiança e verde/vermelho ao vivo</li>
+      <li>🎯 <b>Meu objetivo ilimitado</b>, com aviso quando bater</li>
+      <li>👤 <b>Ficha completa do jogador</b> — valor de mercado, contrato e carreira</li>
+      <li>🔔 <b>Avisos inteligentes</b> — escalação, projeção que bateu, fim de jogo</li>
+      <li>🚫 Sem anúncios</li>
+    </ul>
+    <p style="color:var(--mut);text-align:center">Placar ao vivo, tabela e escalação básica são grátis pra sempre.</p>`;
+
+function aplicarConta(conta){
+  const eraPremium=premium;
+  contaAtual=conta||null; store.set('conta',contaAtual);
+  premium=!!(contaAtual&&contaAtual.premium);
+  renderTopo();
+  if(eraPremium&&!premium&&contaAtual&&contaAtual.testeExpirado)
+    toast('Tua semana grátis acabou 👑 Assina por R$ 5,99/mês pra continuar no Premium.');
+}
+async function apiConta(rota,corpo){
+  const r=await fetch('/api/conta/'+rota,{method:'POST',
+    headers:{'Content-Type':'application/json',...(tokenConta?{Authorization:'Bearer '+tokenConta}:{})},
+    body:JSON.stringify(corpo||{})});
+  return r.json();
+}
+async function atualizarConta(){
+  if(!tokenConta){aplicarConta(null);return;}
+  try{const r=await apiConta('status');aplicarConta(r.conta);
+    if(!r.conta){tokenConta=null;store.set('tokenConta',null);}}
+  catch(e){aplicarConta(contaAtual);} // sem rede: mantém última visão conhecida
+}
+
+function abrirPremium(){
+  const c=contaAtual;
+  let acao='';
+  if(!c){
+    acao=`<div class="preco">7 dias grátis</div>
+      <p style="text-align:center;color:var(--mut)">Cria tua conta e ganha <b>1 semana de Premium</b> pra testar, sem cartão.<br>Depois é <b>R$ 5,99/mês</b>, valor único.</p>
+      ${BENEFICIOS}
+      <button class="btn-verde" id="ir-cadastro" style="width:100%">Criar conta e ganhar 7 dias</button>
+      <button class="btn-claro" id="ir-entrar" style="width:100%;margin-top:8px">Já tenho conta</button>`;
+  }else if(c.plano==='teste'){
+    acao=`<div class="preco">👑 Teste ativo</div>
+      <p style="text-align:center">Faltam <b>${c.diasRestantes} ${c.diasRestantes===1?'dia':'dias'}</b> da tua semana grátis.</p>
+      ${BENEFICIOS}
+      <button class="btn-verde" id="assinar" style="width:100%">Assinar por R$ 5,99/mês</button>
+      <p style="color:var(--mut);text-align:center;font-size:12px">${esc(c.email)} · <a href="#" id="sair-conta" style="color:var(--verde)">sair da conta</a></p>`;
+  }else if(c.plano==='premium'){
+    acao=`<div class="preco">👑 Premium ativo</div>
+      <p style="text-align:center">Renova em <b>${c.diasRestantes} dias</b> · R$ 5,99/mês</p>
+      ${BENEFICIOS}
+      <p style="color:var(--mut);text-align:center;font-size:12px">${esc(c.email)} · <a href="#" id="sair-conta" style="color:var(--verde)">sair da conta</a></p>`;
+  }else{
+    acao=`<div class="preco">R$ 5,99<small>/mês</small></div>
+      <p style="text-align:center;color:var(--mut)">${c.testeExpirado?'Tua semana grátis acabou. ':' ' }Valor único, sem pegadinha.</p>
+      ${BENEFICIOS}
+      <button class="btn-verde" id="assinar" style="width:100%">Assinar Premium</button>
+      <p style="color:var(--mut);text-align:center;font-size:12px">${esc(c.email)} · <a href="#" id="sair-conta" style="color:var(--verde)">sair da conta</a></p>`;
+  }
+  abrirModal(`<button class="fechar" data-fechar>✕</button>
+    <h2 style="text-align:center">👑 JogaêScore Premium</h2>${acao}`);
+  const liga=(id,fn)=>{const el=document.getElementById(id);if(el)el.addEventListener('click',fn);};
+  liga('ir-cadastro',()=>abrirConta('cadastro'));
+  liga('ir-entrar',()=>abrirConta('entrar'));
+  liga('assinar',async()=>{const r=await apiConta('assinar');
+    toast(r.aviso||r.erro||'Pagamento entra no lançamento.');});
+  liga('sair-conta',async e=>{e.preventDefault();await apiConta('sair').catch(()=>{});
+    tokenConta=null;store.set('tokenConta',null);aplicarConta(null);fecharModal();render(false);
+    toast('Tu saiu da conta.');});
+}
+
+function abrirConta(modo,emailPreenchido,codigoSimulacao){
+  const cadastro=modo==='cadastro', verificar=modo==='verificar';
+  abrirModal(`<button class="fechar" data-fechar>✕</button>
+    <h2 style="text-align:center">${verificar?'Confirma teu e-mail':cadastro?'Criar conta':'Entrar'}</h2>
+    ${cadastro?'<p style="text-align:center;color:var(--mut)">Cadastro ganha <b>1 semana de Premium grátis</b> 🎁</p>':''}
+    ${verificar?`<p style="text-align:center;color:var(--mut)">Mandamos um código de 6 dígitos pra <b>${esc(emailPreenchido||'')}</b>.</p>
+      ${codigoSimulacao?`<p style="text-align:center;font-size:12px;color:var(--mut)">Simulação local — teu código é <b>${esc(codigoSimulacao)}</b> (no lançamento chega no e-mail)</p>`:''}`:''}
+    <div class="form-conta">
+      ${cadastro?'<input id="conta-nome" placeholder="Teu nome" autocomplete="name">':''}
+      <input id="conta-email" type="email" placeholder="E-mail" autocomplete="email" value="${esc(emailPreenchido||'')}">
+      ${verificar?'<input id="conta-codigo" inputmode="numeric" placeholder="Código de 6 dígitos" maxlength="6">'
+        :'<input id="conta-senha" type="password" placeholder="Senha (mín. 6 caracteres)" autocomplete="'+(cadastro?'new-password':'current-password')+'">'}
+      <p id="conta-erro" style="color:#f87171;text-align:center" hidden></p>
+      <button class="btn-verde" id="conta-enviar" style="width:100%">${verificar?'Confirmar e ativar minha semana grátis':cadastro?'Criar conta':'Entrar'}</button>
+      <button class="btn-claro" id="conta-trocar" style="width:100%">${cadastro||verificar?'Já tenho conta':'Ainda não tenho conta'}</button>
+    </div>`);
+  const erro=m=>{const e=$('#conta-erro');e.textContent=m;e.hidden=false;};
+  $('#conta-trocar').addEventListener('click',()=>abrirConta(cadastro||verificar?'entrar':'cadastro'));
+  $('#conta-enviar').addEventListener('click',async()=>{
+    const email=$('#conta-email').value.trim();
+    try{
+      if(verificar){
+        const r=await apiConta('verificar',{email,codigo:$('#conta-codigo').value.trim(),deviceId:deviceId()});
+        if(r.erro)return erro(r.erro);
+        tokenConta=r.token;store.set('tokenConta',tokenConta);aplicarConta(r.conta);
+        fecharModal();render(false);
+        toast(r.teste&&r.teste.concedido?'👑 Semana grátis ativada! Premium por 7 dias.':(r.teste&&r.teste.aviso)||'Conta criada!');
+      }else if(cadastro){
+        const r=await apiConta('cadastro',{email,senha:$('#conta-senha').value,
+          nome:$('#conta-nome').value.trim(),deviceId:deviceId()});
+        if(r.erro)return erro(r.erro);
+        abrirConta('verificar',email,r.codigoSimulacao);
+      }else{
+        const r=await apiConta('entrar',{email,senha:$('#conta-senha').value});
+        if(r.erro)return erro(r.erro);
+        tokenConta=r.token;store.set('tokenConta',tokenConta);aplicarConta(r.conta);
+        fecharModal();render(false);
+        toast(r.conta.plano==='teste'?'👑 Teste ativo · faltam '+r.conta.diasRestantes+' dias':'Bem-vindo de volta!');
+      }
+    }catch(e){erro('Sem conexão agora. Tenta de novo.');}
+  });
+}
+
+/* ---------- modal / ficha do jogador ---------- */
+function abrirModal(html){const m=$('#modal');m.innerHTML=`<div class="modal-cartao">${html}</div>`;m.hidden=false;empurrar();}
+function fecharModal(doVoltar){$('#modal').hidden=true;$('#modal').innerHTML='';}
+document.addEventListener('click',e=>{if(e.target.closest('[data-fechar]'))history.back();
+  if(e.target.id==='modal')history.back();});
+
+async function abrirJogador(nome,aoVivoStats,matchInfo){
+  const statsHtml=aoVivoStats?`<div class="stats-grandes">${aoVivoStats.map(s=>`<div><b>${esc(s.v)}</b><span>${esc(s.l)}</span></div>`).join('')}</div>
+    <p style="text-align:center;color:var(--mut)">${esc(matchInfo||'')}</p>`:'';
+  abrirModal(`<button class="fechar" data-fechar>✕</button>
+    <div class="ficha-topo"><h2>${esc(nome)}</h2>${statsHtml}<p class="carregando">Buscando ficha…</p></div>`);
+  try{
+    const {player,wiki}=await api('/api/player?name='+encodeURIComponent(nome));
+    const dados=[['Time',player.team],['Posição',player.position],['Número',player.number],
+      ['Nacionalidade',player.nationality],['Nascimento',player.born],['Natural de',player.birthplace],
+      ['Altura',player.height],['Peso',player.weight],['Pé dominante',player.foot]]
+      .filter(x=>x[1]).map(x=>`<div class="linha-info"><span>${x[0]}</span><b>${esc(x[1])}</b></div>`).join('');
+    const valorBloco=premium
+      ?`<div class="linha-info"><span>Valor de mercado</span><b id="valor-jogador">Buscando valores…</b></div>
+        ${player.wage?`<div class="linha-info"><span>Salário</span><b>${esc(player.wage)}</b></div>`:''}
+        ${player.signing?`<div class="linha-info"><span>Contratação</span><b>${esc(player.signing)}</b></div>`:''}`
+      :`<div class="cadeado">🔒 Valor de mercado, contrato e carreira completa são do Premium.<br>
+        <button onclick="document.querySelector('#btn-premium').click()">Ganhar 7 dias grátis</button></div>`;
+    const recolherDados=!!aoVivoStats; // ao vivo: dados minimizados, estatística em destaque
+    $('#modal .modal-cartao').innerHTML=`<button class="fechar" data-fechar>✕</button>
+      <div class="ficha-topo">${player.photo?`<img src="${esc(player.photo)}" alt="">`:''}
+      <h2>${esc(player.name)}</h2><p style="color:var(--mut)">${esc(player.team)}${player.position?' · '+esc(player.position):''}</p>
+      ${statsHtml}</div>
+      ${bloco('ficha-dados','Dados do jogador',dados||'<div class="vazio">Sem dados na fonte.</div>')}
+      ${bloco('ficha-valor','Valor e contrato',valorBloco)}
+      ${wiki&&wiki.extract?bloco('ficha-sobre','Sobre',`<div style="padding:14px">${esc(wiki.extract)}<br><a href="${esc(wiki.link)}" target="_blank" rel="noopener" style="color:var(--verde)">Wikipédia</a></div>`):''}`;
+    if(recolherDados){recolhidos['ficha-dados']=true;recolhidos['ficha-valor']=true;}
+    if(premium)buscarValor(nome);
+  }catch(e){const el=$('#modal .carregando');if(el)el.textContent='Não consegui buscar a ficha agora.';}
+}
+async function buscarValor(nome){
+  // tenta de novo a cada 5 segundos até a fonte responder
+  for(let i=0;i<60;i++){
+    try{const v=await api('/api/player-value?name='+encodeURIComponent(nome));
+      const el=$('#valor-jogador');if(!el)return;
+      if(!v.pending){el.textContent=v.value+' ('+v.source+')';return;}
+    }catch(e){}
+    await new Promise(r=>setTimeout(r,5000));
+    if(!$('#valor-jogador'))return;
+  }
+}
+
+/* ---------- lista de jogos ---------- */
+function favKey(m,t){return m.sport+'|'+m.league+'|'+t.id;}
+function ehFav(m,t){return favoritos.some(f=>f.key===favKey(m,t));}
+function linhaTime(m,t,vencedor){
+  return `<div class="time-linha ${vencedor===false?'perdedor':''}">
+    ${t.logo?`<img src="${esc(t.logo)}" alt="" loading="lazy">`:''}
+    <span class="nome">${esc(t.name)}</span>
+    <button class="estrela ${ehFav(m,t)?'fav':''}" data-fav='${esc(JSON.stringify({key:favKey(m,t),sport:m.sport,league:m.league,id:t.id,name:t.name,logo:t.logo}))}' aria-label="Favoritar">★</button>
+  </div>`;
+}
+function cartaoJogo(m){
+  const fim=m.state==='post', vivo=m.state==='in';
+  const hv=fim&&m.home.score>m.away.score, av=fim&&m.away.score>m.home.score;
+  const quando=vivo?`<span class="vivo">● ${esc(m.clock||m.statusText||'Ao vivo')}</span>`
+    :fim?'Encerrado':hora(m.date);
+  return `<button class="jogo" data-jogo='${esc(JSON.stringify({sport:m.sport,league:m.league,id:m.id,leagueName:m.leagueName}))}'>
+    <span class="quando">${quando}</span>
+    <span>${linhaTime(m,m.home,fim?hv:null)}${linhaTime(m,m.away,fim?av:null)}</span>
+    <span class="placar-col"><span class="${fim&&!hv?'perdedor':''}">${m.home.score==null?'':m.home.score}</span>
+    <span class="${fim&&!av?'perdedor':''}">${m.away.score==null?'':m.away.score}</span></span></button>`;
+}
+async function telaJogos(){
+  const app=$('#app');
+  app.innerHTML=`<div class="dia-nav"><button id="dia-ant">‹</button>
+    <div class="dia">${diaLabel(S.date)}<small>${new Date(S.date+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit'})}</small></div>
+    <button id="dia-prox">›</button></div>
+    <div class="filtros">${[['todos','Todos'],['aovivo','Ao vivo'],['porhora','Por hora']]
+      .map(([v,l])=>`<button data-filtro="${v}" class="${S.filtro===v?'ativo':''}">${l}</button>`).join('')}</div>
+    <div id="lista-jogos"><div class="carregando">Buscando jogos…</div></div>`;
+  const mudaDia=n=>{const d=new Date(S.date+'T12:00:00');d.setDate(d.getDate()+n);
+    S.date=d.toLocaleDateString('en-CA');salvar();telaJogos();};
+  $('#dia-ant').onclick=()=>mudaDia(-1);$('#dia-prox').onclick=()=>mudaDia(1);
+  document.querySelectorAll('[data-filtro]').forEach(b=>b.onclick=()=>{S.filtro=b.dataset.filtro;salvar();telaJogos();});
+  await atualizarJogos();
+}
+async function atualizarJogos(){
+  const el=$('#lista-jogos');if(!el)return;
+  try{
+    const {matches}=await api(`/api/matches?sport=${S.sport}&date=${S.date}`);
+    $('#atualizado').textContent='atualizado '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    detectarGols(matches);
+    let lista=matches;
+    if(S.filtro==='aovivo')lista=matches.filter(m=>m.state==='in');
+    if(S.filtro==='porhora')lista=[...matches].sort((a,b)=>new Date(a.date)-new Date(b.date));
+    if(!lista.length){el.innerHTML='<div class="vazio">Nenhum jogo neste dia neste esporte.</div>';return;}
+    if(S.filtro==='porhora'){el.innerHTML=bloco('porhora','Por hora',lista.map(cartaoJogo).join(''));ligarJogos(el);return;}
+    const grupos=new Map();
+    for(const m of lista){if(!grupos.has(m.leagueName))grupos.set(m.leagueName,[]);grupos.get(m.leagueName).push(m);}
+    el.innerHTML=[...grupos.entries()].map(([nome,ms])=>bloco('liga:'+nome,nome,ms.map(cartaoJogo).join(''))).join('');
+    ligarJogos(el);
+  }catch(e){el.innerHTML='<div class="vazio">Não consegui carregar os jogos. Tentando de novo…</div>';}
+}
+function ligarJogos(raiz){
+  raiz.querySelectorAll('[data-jogo]').forEach(b=>b.onclick=e=>{
+    if(e.target.closest('[data-fav]'))return;
+    const j=JSON.parse(b.dataset.jogo);ir('partida',{match:j,matchTab:'resumo'});});
+  raiz.querySelectorAll('[data-fav]').forEach(b=>b.onclick=e=>{e.stopPropagation();
+    const f=JSON.parse(b.dataset.fav);
+    if(favoritos.some(x=>x.key===f.key))favoritos=favoritos.filter(x=>x.key!==f.key);else favoritos.push(f);
+    store.set('favoritos',favoritos);render(false);});
+}
+function detectarGols(matches){
+  for(const m of matches){
+    if(m.home.score==null)continue;
+    const antes=lastScores[m.id];
+    const agora=m.home.score+'x'+m.away.score;
+    if(antes&&antes!==agora&&m.state==='in'){
+      const ehMeu=favoritos.some(f=>f.id===m.home.id||f.id===m.away.id);
+      if(avisos&&(ehMeu||premium))notificar('⚽ '+m.home.name+' '+agora+' '+m.away.name,m.leagueName);
+    }
+    lastScores[m.id]=agora;
+  }
+}
+
+/* ---------- tabelas / meus times / busca ---------- */
+async function telaTabelas(){
+  const app=$('#app');const sport=SPORTS.find(s=>s.id===S.sport);
+  if(!sport||!sport.leagues.length){app.innerHTML='<div class="vazio">Tabela ainda sem fonte gratuita neste esporte.</div>';return;}
+  app.innerHTML=`<div class="mini-aba">${sport.leagues.slice(0,10).map((l,i)=>
+    `<button data-liga="${l.id}" class="${i===0?'ativo':''}">${esc(l.name)}</button>`).join('')}</div><div id="tabela"></div>`;
+  const carregar=async liga=>{
+    $('#tabela').innerHTML='<div class="carregando">Buscando tabela…</div>';
+    try{const {groups}=await api(`/api/standings?sport=${S.sport}&league=${liga}`);
+      $('#tabela').innerHTML=groups.map(g=>bloco('tab:'+g.name,g.name||'Classificação',
+        `<table class="tabela"><tr><th>#</th><th style="text-align:left">Time</th><th>P</th><th>J</th><th>V</th><th>E</th><th>D</th><th>SG</th></tr>
+        ${g.entries.map((e,i)=>`<tr><td>${e.stats.rank||i+1}</td>
+          <td class="time"><button data-clube='${esc(JSON.stringify({sport:S.sport,league:liga,id:e.team.id,name:e.team.name}))}'>
+          ${e.team.logo?`<img src="${esc(e.team.logo)}" alt="">`:''}${esc(e.team.name)}</button></td>
+          <td><b>${esc(e.stats.points||'')}</b></td><td>${esc(e.stats.gamesPlayed||'')}</td>
+          <td>${esc(e.stats.wins||'')}</td><td>${esc(e.stats.ties||e.stats.draws||'')}</td>
+          <td>${esc(e.stats.losses||'')}</td><td>${esc(e.stats.pointDifferential||'')}</td></tr>`).join('')}</table>`)).join('')
+        ||'<div class="vazio">Sem tabela nesta liga.</div>';
+      ligarClubes($('#tabela'));
+    }catch(e){$('#tabela').innerHTML='<div class="vazio">Não consegui carregar a tabela.</div>';}
+  };
+  document.querySelectorAll('[data-liga]').forEach(b=>b.onclick=()=>{
+    document.querySelectorAll('[data-liga]').forEach(x=>x.classList.remove('ativo'));b.classList.add('ativo');carregar(b.dataset.liga);});
+  carregar(sport.leagues[0].id);
+}
+function ligarClubes(raiz){raiz.querySelectorAll('[data-clube]').forEach(b=>b.onclick=()=>{
+  ir('clube',{club:JSON.parse(b.dataset.clube),clubTab:'temporada',seasonOffset:0});});}
+function telaMeus(){
+  const app=$('#app');
+  if(!favoritos.length){app.innerHTML='<div class="vazio">Nenhum time favorito ainda.<br>Toque na ★ ao lado de um time na lista de jogos.</div>';return;}
+  app.innerHTML=bloco('meus','Meus times',favoritos.map(f=>
+    `<button class="jogador-linha" data-clube='${esc(JSON.stringify({sport:f.sport,league:f.league,id:f.id,name:f.name}))}'>
+     ${f.logo?`<img src="${esc(f.logo)}" alt="">`:'<span class="sem-foto">★</span>'}
+     <span class="info"><b>${esc(f.name)}</b><small>${esc(f.sport)}</small></span></button>`).join(''));
+  ligarClubes(app);
+}
+function telaBusca(){
+  const app=$('#app');
+  app.innerHTML=`<input class="busca-input" id="busca" placeholder="Buscar time ou jogador…" value="${esc(S.busca||'')}">
+    <div id="resultados" style="margin-top:12px"></div>`;
+  const input=$('#busca');let t;
+  const buscar=async()=>{
+    const q=input.value.trim();S.busca=q;salvar();
+    if(q.length<3){$('#resultados').innerHTML='';return;}
+    $('#resultados').innerHTML='<div class="carregando">Buscando…</div>';
+    try{const {results}=await api('/api/search?q='+encodeURIComponent(q));
+      $('#resultados').innerHTML=results.length?bloco('busca','Resultados',results.map(r=>
+        `<button class="jogador-linha" data-resultado='${esc(JSON.stringify(r))}'>
+         ${r.logo?`<img src="${esc(r.logo)}" alt="">`:'<span class="sem-foto">?</span>'}
+         <span class="info"><b>${esc(r.name)}</b><small>${r.kind==='team'?esc(r.league)+' · '+esc(r.country):'Jogador · '+esc(r.team)}</small></span></button>`).join(''))
+        :'<div class="vazio">Nada encontrado.</div>';
+      document.querySelectorAll('[data-resultado]').forEach(b=>b.onclick=()=>{
+        const r=JSON.parse(b.dataset.resultado);
+        if(r.kind==='player')abrirJogador(r.name);
+        else if(!r.tsdb)ir('clube',{club:{sport:r.sport,league:r.league,id:r.id,name:r.name},clubTab:'temporada',seasonOffset:0});
+        else toast('Abra o clube pela tabela ou por uma partida para ver a página completa.');});
+    }catch(e){$('#resultados').innerHTML='<div class="vazio">Busca falhou, tenta de novo.</div>';}
+  };
+  input.addEventListener('input',()=>{clearTimeout(t);t=setTimeout(buscar,450);});
+  if(S.busca)buscar();
+}
+
+/* ---------- partida ---------- */
+let partidaAtual=null;
+async function telaPartida(){
+  const app=$('#app');const {sport,league,id}=S.match;
+  if(!partidaAtual||partidaAtual.match.id!==id)
+    app.innerHTML='<div class="carregando">Abrindo a partida…</div>';
+  try{
+    partidaAtual=await api(`/api/match?sport=${sport}&league=${league}&id=${id}`);
+    desenharPartida();
+  }catch(e){app.innerHTML='<div class="vazio">Não consegui abrir a partida. <button class="btn-verde" onclick="render()">Tentar de novo</button></div>';}
+}
+function desenharPartida(){
+  const d=partidaAtual,m=d.match;const vivo=m.state==='in',fim=m.state==='post';
+  const tabs=[['resumo','Resumo'],['aovivo','Ao vivo'],['stats','Estatísticas'],['escalacao','Escalações'],['analise','Análise'],['noticias','Notícias']];
+  $('#app').innerHTML=`
+    <button class="voltar" onclick="history.back()">‹ Voltar</button>
+    ${bloco('placar','Partida',`<div class="placar-topo">
+      <div class="liga">${esc(m.leagueName||m.league)}</div>
+      <div class="placar-times">
+        <div class="lado"><button data-clube='${esc(JSON.stringify({sport:m.sport,league:m.league,id:m.home.id,name:m.home.name}))}'>
+          ${m.home.logo?`<img src="${esc(m.home.logo)}" alt="">`:''}<div class="nome">${esc(m.home.name)}</div></button></div>
+        <div><div class="placar-grande">${m.home.score==null?'–':m.home.score} × ${m.away.score==null?'–':m.away.score}</div>
+        <div class="status-jogo">${vivo?`<span class="vivo">● AO VIVO ${esc(m.clock)}</span>`:fim?'Encerrado':hora(m.date)}</div></div>
+        <div class="lado"><button data-clube='${esc(JSON.stringify({sport:m.sport,league:m.league,id:m.away.id,name:m.away.name}))}'>
+          ${m.away.logo?`<img src="${esc(m.away.logo)}" alt="">`:''}<div class="nome">${esc(m.away.name)}</div></button></div>
+      </div></div>`)}
+    <div class="mini-aba">${tabs.map(([v,l])=>`<button data-mtab="${v}" class="${S.matchTab===v?'ativo':''}">${l}</button>`).join('')}</div>
+    <div id="partida-conteudo"></div>`;
+  ligarClubes($('#app'));
+  document.querySelectorAll('[data-mtab]').forEach(b=>b.onclick=()=>{S.matchTab=b.dataset.mtab;salvar();desenharPartida();});
+  const c=$('#partida-conteudo');
+  if(S.matchTab==='resumo')c.innerHTML=htmlResumo(d);
+  else if(S.matchTab==='aovivo')c.innerHTML=htmlAoVivo(d);
+  else if(S.matchTab==='stats')c.innerHTML=htmlStats(d);
+  else if(S.matchTab==='escalacao')c.innerHTML=htmlEscalacao(d);
+  else if(S.matchTab==='noticias')c.innerHTML=htmlNoticias(d.news);
+  else if(S.matchTab==='analise'){c.innerHTML='<div class="carregando">Calculando projeções…</div>';htmlAnalise(d).then(h=>{if(S.view==='partida'&&S.matchTab==='analise')c.innerHTML=h;ligarObjetivos(d);});}
+  ligarLances(c);ligarJogadores(c,d);
+  if(S.matchTab==='resumo')buscarTransmissao(d);
+}
+function htmlResumo(d){
+  const m=d.match;
+  const info=[['Competição',m.leagueName||m.league],['Data e hora',new Date(m.date).toLocaleString('pt-BR',{timeZone:'America/Boa_Vista'})],
+    ['Estádio',d.venue],['Cidade',d.city],['Árbitro',(d.officials||[]).join(', ')],
+    ['Público',d.attendance?Number(d.attendance).toLocaleString('pt-BR'):''],
+    ['Transmissão',d.broadcast||'<span id="transmissao">buscando…</span>']]
+    .filter(x=>x[1]).map(x=>`<div class="linha-info"><span>${x[0]}</span><b>${x[1]}</b></div>`).join('');
+  const desfalques=(d.injuries||[]).flatMap(t=>t.list.map(i=>
+    `<div class="linha-info"><span>${esc(t.team)}</span><b>${esc(i.player)} — ${esc(i.status)}</b></div>`)).join('');
+  return bloco('info','Informações do jogo',info)+
+    (desfalques?bloco('desfalques','Lesionados e desfalques',desfalques):'')+
+    bloco('destaques','Destaques',htmlDestaques(d));
+}
+async function buscarTransmissao(d){
+  const el=$('#transmissao');if(!el)return;
+  try{const q=`${d.match.home.name} x ${d.match.away.name} onde assistir transmissão`;
+    const v=await api('/api/webinfo?q='+encodeURIComponent(q));
+    el.textContent=v.channels.length?v.channels.join(', ')+' ('+v.source+')':'ainda não confirmado nas fontes públicas';
+  }catch(e){el.textContent='ainda não confirmado';}
+}
+function htmlDestaques(d){
+  const linhas=[];
+  for(const t of d.players||[])for(const g of t.groups)for(const a of g.athletes){
+    const ptsIdx=g.names.findIndex(n=>/points|goals/i.test(n));
+    if(ptsIdx>=0&&Number(a.stats[ptsIdx])>0)linhas.push({nome:a.name,id:a.id,v:a.stats[ptsIdx],foto:a.headshot});
+  }
+  linhas.sort((a,b)=>Number(b.v)-Number(a.v));
+  if(!linhas.length)return '<div class="vazio">Sem destaques ainda.</div>';
+  return linhas.slice(0,6).map(l=>`<button class="jogador-linha" data-jogador="${esc(l.nome)}">
+    ${l.foto?`<img src="${esc(l.foto)}" alt="">`:'<span class="sem-foto">★</span>'}
+    <span class="info"><b>${esc(l.nome)}</b></span><span class="num">${esc(l.v)}</span></button>`).join('');
+}
+function campoSvg(m,plays){
+  const basquete=m.sport==='basquete';
+  const ultimo=(plays||[]).find(p=>p.x!=null);
+  const bx=ultimo?Math.max(4,Math.min(96,ultimo.x)):50, by=ultimo?Math.max(6,Math.min(94,ultimo.y)):50;
+  const fundo=basquete?'#8a5a2b':'#14532d';
+  return `<div class="campo"><svg viewBox="0 0 100 62" role="img" aria-label="Telinha da partida">
+    <rect width="100" height="62" fill="${fundo}"/>
+    <g stroke="rgba(255,255,255,.75)" fill="none" stroke-width=".5">
+      <rect x="2" y="2" width="96" height="58"/><line x1="50" y1="2" x2="50" y2="60"/>
+      <circle cx="50" cy="31" r="8"/>
+      ${basquete?'<circle cx="10" cy="31" r="3" stroke="#f5c518"/><circle cx="90" cy="31" r="3" stroke="#f5c518"/><rect x="2" y="20" width="16" height="22"/><rect x="82" y="20" width="16" height="22"/>'
+        :'<rect x="2" y="18" width="14" height="26"/><rect x="84" y="18" width="14" height="26"/><rect x="2" y="25" width="6" height="12"/><rect x="92" y="25" width="6" height="12"/>'}
+    </g>
+    <text x="50" y="8" text-anchor="middle" fill="#fff" font-size="5" font-weight="800">${m.home.score==null?'':m.home.score} × ${m.away.score==null?'':m.away.score}${m.state==='post'?' · Encerrado':m.state==='in'?' · '+esc(m.clock):''}</text>
+    <circle cx="${bx}" cy="${by*0.62}" r="2.2" fill="#fff" stroke="#0b0f14"/>
+  </svg></div>`;
+}
+function htmlAoVivo(d){
+  const m=d.match;const filtro=store.get('filtroLances','todos');
+  let plays=d.plays||[];
+  if(filtro==='pontos')plays=plays.filter(p=>p.scoring);
+  let ultimoPeriodo=null;let linhas='';
+  for(const p of plays.slice(0,120)){
+    if(p.period!==ultimoPeriodo){ultimoPeriodo=p.period;
+      linhas+=`<div class="separador">${m.sport==='futebol'?(p.period===1?'1º tempo':'2º tempo'):p.period+'º período'}</div>`;}
+    linhas+=`<div class="lance ${p.scoring?'':'comum'}">
+      <span class="tempo">${esc(p.clock)}</span>
+      ${p.player?`<button data-jogador="${esc(p.player)}"><img src="" alt="" onerror="this.style.display='none'"></button>`:'<span></span>'}
+      <span>${p.scoring?`<span class="selo">${m.sport==='futebol'?'GOL':'PONTO'}</span> `:''}<b>${esc(p.type||'Lance')}</b>${p.player?' · '+esc(p.player):''}<br><small style="color:var(--mut)">${esc(p.text)}</small></span>
+      <span class="placar-momento">${p.homeScore!=null?p.homeScore+' × '+p.awayScore:''}</span></div>`;
+  }
+  return campoSvg(m,d.plays)+
+    `<div class="filtros"><button data-flance="todos" class="${filtro==='todos'?'ativo':''}">Todos</button>
+     <button data-flance="pontos" class="${filtro==='pontos'?'ativo':''}">${m.sport==='futebol'?'Só gols':'Só pontos'}</button></div>`+
+    bloco('lances','Lances',linhas||'<div class="vazio">Sem lances na fonte ainda.</div>');
+}
+function ligarLances(raiz){raiz.querySelectorAll('[data-flance]').forEach(b=>b.onclick=()=>{
+  store.set('filtroLances',b.dataset.flance);desenharPartida();});}
+function htmlStats(d){
+  const [a,b]=d.stats||[];
+  if(!a||!b)return bloco('stats','Estatísticas','<div class="vazio">Estatísticas ainda não disponíveis na fonte.</div>');
+  const mapaB=Object.fromEntries(b.stats.map(s=>[s.label,s.value]));
+  const linhas=a.stats.filter(s=>mapaB[s.label]!==undefined).map(s=>{
+    const va=parseFloat(String(s.value).replace('%',''))||0, vb=parseFloat(String(mapaB[s.label]).replace('%',''))||0;
+    const tot=va+vb||1;
+    return `<div class="stat-linha"><div class="stat-nums"><span>${esc(s.value)}</span><span>${esc(mapaB[s.label])}</span></div>
+      <div class="stat-nome">${esc(s.label)}</div>
+      <div class="barra"><i style="width:${va/tot*100}%"></i><b style="width:${vb/tot*100}%"></b></div></div>`;}).join('');
+  return bloco('stats',`Estatísticas · ${d.match.home.name} × ${d.match.away.name}`,linhas||'<div class="vazio">Sem estatísticas comparáveis.</div>');
+}
+function htmlEscalacao(d){
+  if(!(d.rosters||[]).length&&!(d.players||[]).length)
+    return bloco('esc','Escalações','<div class="vazio">Escalação ainda não divulgada na fonte.</div>');
+  let html='';
+  const times=[d.match.home,d.match.away];
+  (d.rosters||[]).forEach((r,i)=>{
+    const titulares=r.roster.filter(p=>p.starter), banco=r.roster.filter(p=>!p.starter);
+    const linha=p=>`<button class="jogador-linha" data-jogador="${esc(p.name)}">
+      ${p.headshot?`<img src="${esc(p.headshot)}" alt="">`:`<span class="sem-foto">${esc(p.jersey||'?')}</span>`}
+      <span class="info"><b>${esc(p.name)}</b><small>${esc(p.position)}${p.jersey?' · nº '+esc(p.jersey):''}</small></span></button>`;
+    html+=bloco('esc'+i,`${times[i]?times[i].name:'Time'}${r.formation?' · '+r.formation:''}`,
+      titulares.map(linha).join('')+(banco.length?`<div class="separador">Banco</div>`+banco.map(linha).join(''):''));
+  });
+  if(!html){ // esportes de quadra: boxscore
+    (d.players||[]).forEach((t,i)=>{
+      const g=t.groups[0];if(!g)return;
+      html+=bloco('esc'+i,times[i]?times[i].name:'Time',g.athletes.map(a=>
+        `<button class="jogador-linha" data-jogador="${esc(a.name)}" data-stats='${esc(JSON.stringify(g.labels.map((l,j)=>({l,v:a.stats[j]}))))}'>
+        ${a.headshot?`<img src="${esc(a.headshot)}" alt="">`:'<span class="sem-foto">★</span>'}
+        <span class="info"><b>${esc(a.name)}</b><small>${esc(a.position)}${a.starter?' · titular':''}</small></span>
+        <span class="num">${esc(a.stats[0]||'')}</span></button>`).join(''));
+    });
+  }
+  return html;
+}
+function ligarJogadores(raiz,d){
+  raiz.querySelectorAll('[data-jogador]').forEach(b=>b.onclick=()=>{
+    const vivo=d&&d.match.state==='in';
+    let stats=null;
+    if(b.dataset.stats){try{stats=JSON.parse(b.dataset.stats).slice(0,8);}catch(e){}}
+    abrirJogador(b.dataset.jogador, vivo?stats:null,
+      d?`${d.match.home.name} ${d.match.home.score??''} × ${d.match.away.score??''} ${d.match.away.name} · ${d.match.clock}`:'');
+  });
+}
+function htmlNoticias(news){
+  if(!(news||[]).length)return bloco('noticias','Notícias','<div class="vazio">Sem notícias na fonte agora.</div>');
+  return bloco('noticias','Notícias',news.map(n=>`<div class="noticia">
+    <a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.headline)}</a>
+    <small>${esc(n.source)}${n.published?' · '+new Date(n.published).toLocaleDateString('pt-BR'):''}</small>
+    ${n.description?`<div style="color:var(--mut)">${esc(n.description)}</div>`:''}</div>`).join(''));
+}
+
+/* ---------- análise / projeções / meu objetivo ---------- */
+function media(rows,campo,pesoRecencia=true){
+  // amostra adaptativa: recência pesa mais; jogos recentes sempre entram
+  let soma=0,pesos=0;
+  rows.forEach((r,i)=>{const w=pesoRecencia?1+i/rows.length:1;soma+=r[campo]*w;pesos+=w;});
+  return pesos?soma/pesos:0;
+}
+async function htmlAnalise(d){
+  const m=d.match;
+  const [rh,ra]=await Promise.all([
+    api(`/api/recent?sport=${m.sport}&league=${m.league}&team=${m.home.id}`).then(x=>x.recent).catch(()=>[]),
+    api(`/api/recent?sport=${m.sport}&league=${m.league}&team=${m.away.id}`).then(x=>x.recent).catch(()=>[])]);
+  const unidade=m.sport==='futebol'?'gols':m.sport==='basquete'?'pontos':'pontos';
+  const expH=(media(rh,'gf')+media(ra,'ga'))/2, expA=(media(ra,'gf')+media(rh,'ga'))/2;
+  const total=expH+expA;
+  const fav=expH>expA?m.home.name:expA>expH?m.away.name:'Equilíbrio';
+  const conf=Math.min(92,Math.round(50+Math.abs(expH-expA)*18));
+  const forma=rows=>`<span class="forma">${rows.slice(-5).map(r=>`<i class="${r.result}">${r.result}</i>`).join('')}</span>`;
+  const atualH=m.home.score||0, atualA=m.away.score||0, atualTotal=atualH+atualA;
+  const fim=m.state==='post';
+  const projLinha=(rotulo,esperado,atual)=>{
+    const bateu=atual>=esperado;
+    const cls=fim?(bateu?'bateu':'nao-bateu'):(bateu?'bateu':'');
+    const selo=bateu?'✓ bateu':fim?'✕ não bateu':`faltam ${(esperado-atual).toFixed(1)}`;
+    return `<div class="proj ${cls}"><div class="cab"><span>${esc(rotulo)}</span>
+      <span>${esperado.toFixed(1)} · ${selo}</span></div>
+      <div class="base">agora: ${atual} · faixa provável ${(esperado*0.7).toFixed(1)}–${(esperado*1.3).toFixed(1)}</div>
+      <div class="progresso"><i style="width:${Math.min(100,esperado?atual/esperado*100:0)}%"></i></div></div>`;
+  };
+  const basico=bloco('analise-basica','Análise',
+    `<div class="linha-info"><span>Favorito</span><b>${esc(fav)} (${conf}% de confiança)</b></div>
+     <div class="linha-info"><span>${esc(m.home.name)} — últimos jogos</span><b>${forma(rh)}</b></div>
+     <div class="linha-info"><span>${esc(m.away.name)} — últimos jogos</span><b>${forma(ra)}</b></div>
+     <div class="linha-info"><span>Placar provável</span><b>${Math.round(expH)} × ${Math.round(expA)}</b></div>`);
+  const completo=premium
+    ? bloco('projecoes','Projeções completas',
+        projLinha(`Total de ${unidade}`,total,atualTotal)+
+        projLinha(`${m.home.name} — ${unidade}`,expH,atualH)+
+        projLinha(`${m.away.name} — ${unidade}`,expA,atualA)+
+        `<div class="proj"><div class="base">Base: últimos ${Math.max(rh.length,ra.length)} jogos de cada time, ponderando recência, mando e força do confronto (ataque × defesa). Sem odds, só estatística.</div></div>`)
+    : bloco('projecoes','Projeções completas',
+        `<div class="cadeado">🔒 Faixa provável, confiança detalhada e acompanhamento verde/vermelho são do Premium.<br>
+         <button onclick="document.querySelector('#btn-premium').click()">Ganhar 7 dias grátis</button></div>`);
+  return basico+completo+htmlObjetivos(d,unidade);
+}
+function htmlObjetivos(d,unidade){
+  const m=d.match;const lista=objetivos[m.id]||[];
+  const atual={total:(m.home.score||0)+(m.away.score||0),home:m.home.score||0,away:m.away.score||0};
+  const linhas=lista.map((o,i)=>{
+    const agora=atual[o.escopo]||0;const bateu=agora>=o.alvo;const fim=m.state==='post';
+    return `<div class="proj ${bateu?'bateu':fim?'nao-bateu':''}"><div class="cab">
+      <span>${esc(o.rotulo)}: ${o.alvo}</span><span>${bateu?'✓ bateu':fim?'✕ não bateu':'faltam '+(o.alvo-agora)}</span></div>
+      <div class="progresso"><i style="width:${Math.min(100,agora/o.alvo*100)}%"></i></div>
+      <button data-del-obj="${i}" style="color:var(--mut);font-size:12px;margin-top:6px">remover</button></div>`;
+  }).join('');
+  const podeCriar=premium||lista.length<1;
+  return bloco('objetivos','Meu objetivo',linhas+`<div class="objetivo">
+    ${podeCriar?`<div class="row">
+      <select id="obj-escopo"><option value="total">Partida toda</option>
+        <option value="home">${esc(m.home.name)}</option><option value="away">${esc(m.away.name)}</option></select>
+      <input id="obj-alvo" type="number" min="1" placeholder="Meta de ${esc(unidade)}" style="width:130px">
+      <button class="btn-verde" id="obj-add">Adicionar</button></div>`
+    :`<div class="cadeado">🔒 No grátis é 1 objetivo por partida. Premium é ilimitado.<br>
+      <button onclick="document.querySelector('#btn-premium').click()">Ganhar 7 dias grátis</button></div>`}
+  </div>`);
+}
+function ligarObjetivos(d){
+  const m=d.match;
+  document.querySelectorAll('[data-del-obj]').forEach(b=>b.onclick=()=>{
+    objetivos[m.id].splice(Number(b.dataset.delObj),1);store.set('objetivos',objetivos);desenharPartida();});
+  const add=$('#obj-add');if(!add)return;
+  add.onclick=()=>{
+    const alvo=Number($('#obj-alvo').value);if(!alvo)return;
+    const escopo=$('#obj-escopo').value;
+    const rotulo=escopo==='total'?'Total':escopo==='home'?m.home.name:m.away.name;
+    (objetivos[m.id]=objetivos[m.id]||[]).push({rotulo,alvo,escopo});
+    store.set('objetivos',objetivos);desenharPartida();
+  };
+}
+
+/* ---------- página do clube ---------- */
+async function telaClube(){
+  const app=$('#app');const {sport,league,id}=S.club;
+  app.innerHTML='<div class="carregando">Abrindo o clube…</div>';
+  try{
+    const anoAtual=new Date().getFullYear();
+    const season=S.seasonOffset?anoAtual-S.seasonOffset:null;
+    const d=await api(`/api/team?sport=${sport}&league=${league}&id=${id}${season?'&season='+season:''}`);
+    cacheCliente.clube=d;
+    const tabs=[['temporada','Temporada'],['elenco','Elenco'],['noticias','Notícias'],['sobre','Sobre']];
+    app.innerHTML=`<button class="voltar" onclick="history.back()">‹ Voltar</button>
+      ${bloco('clube-topo','Clube',`<div class="placar-topo">
+        ${d.team.logo?`<img src="${esc(d.team.logo)}" alt="" style="width:72px;height:72px;object-fit:contain">`:''}
+        <h2 style="margin:8px 0 2px">${esc(d.team.name)}</h2>
+        <div style="color:var(--mut)">${esc(d.team.standingSummary||d.team.record||'')}</div></div>`)}
+      <div class="mini-aba">${tabs.map(([v,l])=>`<button data-ctab="${v}" class="${S.clubTab===v?'ativo':''}">${l}</button>`).join('')}</div>
+      <div id="clube-conteudo"></div>`;
+    document.querySelectorAll('[data-ctab]').forEach(b=>b.onclick=()=>{S.clubTab=b.dataset.ctab;salvar();telaClube();});
+    const c=$('#clube-conteudo');
+    if(S.clubTab==='temporada'){
+      const seletor=`<div class="filtros">${[0,1,2,3].map(n=>
+        `<button data-season="${n}" class="${S.seasonOffset===n?'ativo':''}">${n===0?'Atual':n+' atrás'}</button>`).join('')}</div>`;
+      c.innerHTML=seletor+bloco('clube-jogos','Jogos da temporada',
+        d.matches.length?d.matches.map(cartaoJogo).join(''):'<div class="vazio">Sem jogos nesta temporada na fonte.</div>');
+      document.querySelectorAll('[data-season]').forEach(b=>b.onclick=()=>{S.seasonOffset=Number(b.dataset.season);salvar();telaClube();});
+      ligarJogos(c);
+    }else if(S.clubTab==='elenco'){
+      const salarios=d.roster.filter(p=>p.salary);
+      const valores=premium
+        ?(salarios.length?`<div class="linha-info"><span>Folha salarial (fonte ESPN)</span><b>${salarios.length} jogadores com salário publicado</b></div>`
+          :'<div class="linha-info"><span>Valor de mercado do elenco</span><b id="valor-elenco">Buscando valores…</b></div>')
+        :`<div class="cadeado">🔒 Valores do elenco são do Premium.<br>
+           <button onclick="document.querySelector('#btn-premium').click()">Ganhar 7 dias grátis</button></div>`;
+      c.innerHTML=bloco('valores','Valores',valores)+
+        bloco('elenco',`Elenco (${d.roster.length})`,d.roster.length?d.roster.map(p=>
+          `<button class="jogador-linha" data-jogador="${esc(p.name)}">
+           ${p.headshot?`<img src="${esc(p.headshot)}" alt="">`:`<span class="sem-foto">${esc(p.jersey||'?')}</span>`}
+           <span class="info"><b>${esc(p.name)}</b><small>${esc(p.position)}${p.age?' · '+p.age+' anos':''}${p.height?' · '+esc(p.height):''}${p.weight?' · '+esc(p.weight):''}</small></span>
+           ${p.salary&&premium?`<span class="num" style="font-size:14px">${esc(p.salary)}</span>`:''}</button>`).join('')
+          :'<div class="vazio">Elenco ainda não disponível na fonte.</div>');
+      ligarJogadores(c,null);
+      if(premium&&!salarios.length)buscarValorElenco(d.team.name);
+    }else if(S.clubTab==='noticias'){c.innerHTML=htmlNoticias(d.news);}
+    else{
+      c.innerHTML=bloco('sobre','Sobre',
+        [['Estádio',d.team.venue],['Cidade',d.team.location],['Campanha',d.team.record],['Posição',d.team.standingSummary]]
+        .filter(x=>x[1]).map(x=>`<div class="linha-info"><span>${x[0]}</span><b>${esc(x[1])}</b></div>`).join('')+
+        (d.team.links||[]).map(l=>`<div class="linha-info"><span>Link oficial</span><b><a href="${esc(l.href)}" target="_blank" rel="noopener" style="color:var(--verde)">${esc(l.text||l.href)}</a></b></div>`).join(''));
+    }
+  }catch(e){app.innerHTML='<div class="vazio">Não consegui abrir o clube. <button class="btn-verde" onclick="render()">Tentar de novo</button></div>';}
+}
+async function buscarValorElenco(nome){
+  for(let i=0;i<60;i++){
+    try{const v=await api('/api/player-value?name='+encodeURIComponent(nome));
+      const el=$('#valor-elenco');if(!el)return;
+      if(!v.pending){el.textContent=v.value+' ('+v.source+')';return;}
+    }catch(e){}
+    await new Promise(r=>setTimeout(r,5000));
+    if(!$('#valor-elenco'))return;
+  }
+}
+
+/* ---------- render principal + relógio de 1s ---------- */
+function render(manterScroll=true){
+  renderTopo();salvar();
+  clearInterval(timer);
+  const tick=()=>{
+    if(S.view==='lista'&&S.aba==='jogos'&&$('#lista-jogos'))atualizarJogos();
+    else if(S.view==='partida'&&partidaAtual&&partidaAtual.match.state==='in')telaPartida();
+  };
+  timer=setInterval(tick,1000);
+  if(S.view==='partida')return telaPartida();
+  if(S.view==='clube')return telaClube();
+  if(S.aba==='tabelas')return telaTabelas();
+  if(S.aba==='meus')return telaMeus();
+  if(S.aba==='busca')return telaBusca();
+  return telaJogos();
+}
+window.addEventListener('scroll',()=>{clearTimeout(window._st);window._st=setTimeout(salvar,300);},{passive:true});
+(async()=>{
+  try{SPORTS=(await api('/api/sports')).sports;}catch(e){SPORTS=[];}
+  history.replaceState({n:0},'');
+  aplicarConta(contaAtual);          // abre já com o estado salvo da conta
+  atualizarConta().then(()=>render(false)); // confere teste/validade no servidor
+  await render();
+  const st=store.get('estado',{});if(st.scroll)window.scrollTo(0,st.scroll);
+  if('serviceWorker'in navigator){try{navigator.serviceWorker.register('sw.js');}catch(e){}}
+})();

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>JogaêScore — placar ao vivo e estatísticas</title>
+<meta name="description" content="Placar ao vivo a cada segundo, estatísticas, projeções e ficha de clubes e jogadores em 9 esportes.">
+<meta name="theme-color" content="#0b0f14">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="topo">
+  <div class="logo" aria-label="JogaêScore">
+    <span class="logo-selo">J<span class="logo-ponto"></span></span>
+    <span class="logo-nome">Jogaê<strong>Score</strong><i>.</i></span>
+  </div>
+  <div class="topo-acoes">
+    <span id="atualizado" class="atualizado"></span>
+    <button id="btn-sino" class="icone-btn" title="Avisos de gol" aria-label="Avisos de gol">🔕</button>
+    <button id="btn-premium" class="premium-btn">👑 Premium</button>
+  </div>
+</header>
+<nav id="esportes" aria-label="Esportes"></nav>
+<nav id="abas">
+  <button data-aba="jogos" class="ativo">Jogos</button>
+  <button data-aba="tabelas">Tabelas</button>
+  <button data-aba="meus">★ Meus times</button>
+  <button data-aba="busca">Buscar time</button>
+</nav>
+<main id="app"><div class="carregando">Carregando…</div></main>
+<div id="toast" hidden></div>
+<div id="modal" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
