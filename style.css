@@ -1041,3 +1041,56 @@ table.tabela td.time{max-width:none}
   .conta-btn{max-width:66px}
   .premium-btn{max-width:92px;padding:0 6px}
 }
+
+/* ================= TOPO MOBILE SEM ATUALIZAR (decisão do Flávio) =================
+   Sem o refresh ↻ no celular, os ícones voltam ao tamanho do interno
+   (36px): selo do logo e sino 36px, Entrar/Premium com 36px de altura,
+   ponto ao vivo + sino + Entrar + Premium numa linha só, logo inteiro. */
+@media(max-width:560px){
+  #btn-atualizar{display:none!important} /* placar atualiza sozinho a cada segundo */
+  #topo{padding:10px 8px 0;gap:6px}
+  .logo{gap:6px}
+  .logo-selo{width:36px;height:36px;font-size:20px;border-radius:11px}
+  .logo-nome{display:block;font-size:15px}
+  .topo-acoes{gap:5px}
+  .topo-acoes .icone-btn{width:36px;height:36px;font-size:16px}
+  .conta-btn,.premium-btn{height:36px;font-size:11px;padding:0 9px;max-width:110px}
+}
+@media(max-width:430px){
+  #topo{padding:10px 6px 0;gap:4px}
+  .logo{gap:5px}
+  .logo-nome{font-size:14px}
+  .topo-acoes{gap:4px}
+  .conta-btn,.premium-btn{padding:0 7px;max-width:100px}
+}
+@media(max-width:400px){
+  .logo-nome{font-size:13px}
+  .conta-btn,.premium-btn{font-size:10.5px;padding:0 6px}
+  .conta-btn{max-width:72px}
+  .premium-btn{max-width:96px}
+}
+
+/* ================= LOGO AO LADO DE TODO NOME (liga e time) ================= */
+.nome-com-logo{display:inline-flex;align-items:center;gap:6px;min-width:0;vertical-align:middle}
+.nome-com-logo>span{white-space:nowrap}
+.escudo-img{width:22px;height:22px;object-fit:contain;border-radius:50%;background:#fff;padding:1px;flex:none}
+.nome-com-logo .escudo-img.mini{width:20px;height:20px}
+.liga-nome.mini .liga-logo,.liga-nome.mini .liga-logo-fallback{width:16px;height:16px}
+.liga-nome{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.barra-prob .nome-com-logo .escudo-img{width:16px;height:16px}
+.barra-prob>span{display:inline-flex;align-items:center;justify-content:center;gap:4px}
+.destaque-sigla .nome-com-logo .escudo-img{width:24px;height:24px}
+.posse-nums>span{display:inline-flex;align-items:center;gap:5px}
+.telinha-ataque .nome-com-logo .escudo-img{width:16px;height:16px}
+.campanha-resumo b{display:inline-flex;align-items:center;gap:5px}
+.lance-dir .nome-com-logo .escudo-img{width:18px;height:18px}
+.h2h-casa .nome-com-logo{flex-direction:row-reverse}
+.segmentado button .nome-com-logo{justify-content:center}
+.proj-colunas .nome-com-logo{justify-content:center}
+.ficha-cab-txt p .nome-com-logo .escudo-img{width:18px;height:18px}
+.noticia-chip .nome-com-logo .escudo-img{width:15px;height:15px}
+.info small .liga-nome.mini,.info small .nome-com-logo{vertical-align:middle}
+.clube-chip .liga-nome.mini .liga-logo{width:16px;height:16px}
+.bloco-cab .nome-com-logo .escudo-img{width:20px;height:20px}
+/* logo de liga: variante dark da ESPN é branca — fundo branco apagava */
+.liga-logo{background:transparent;padding:0}

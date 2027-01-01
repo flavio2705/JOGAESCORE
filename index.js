@@ -82,6 +82,44 @@ function logoDosLogos(logos){
   const dark=l.find(x=>(x.rel||[]).includes('dark'));
   return (dark&&dark.href)||(l[0]&&l[0].href)||'';
 }
+/* Logo/escudo buscando em todo canto (pedido do Flávio): TheSportsDB e
+   Wikipédia PT/EN como reserva quando a fonte principal não manda imagem. */
+async function wikiLogo(nome){
+  for(const lang of ['pt','en']){
+    try{
+      const j=await fetchJson(`https://${lang}.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=${encodeURIComponent(nome)}&gsrlimit=3&prop=pageimages&piprop=thumbnail&pithumbsize=200`,7*24*3600*1000,3500);
+      const pages=Object.values(((j.query||{}).pages)||{}).sort((a,b)=>(a.index||9)-(b.index||9));
+      const genericas=new Set(['campeonato','liga','copa','league','cup','futebol','football','clube','club','de','da','do','the','fc','sc','ec']);
+      const alvo=normNome(nome).split(' ').filter(w=>w.length>2&&!genericas.has(w));
+      const boa=pages.find(pg=>pg.thumbnail&&alvo.length
+        &&alvo.every(w=>normNome(pg.title).includes(w)));
+      if(boa)return boa.thumbnail.source;
+    }catch(e){}
+  }
+  return '';
+}
+const logoTimeCache=new Map();
+async function logoTime(nome){
+  const chave=normNome(nome); if(!chave)return '';
+  if(logoTimeCache.has(chave))return logoTimeCache.get(chave);
+  const trabalho=(async()=>{
+    try{
+      const j=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchteams.php?t=${encodeURIComponent(nome)}`,7*24*3600*1000,3500);
+      const times=j.teams||[];
+      const alvo=normNome(nome);
+      const achado=times.find(t=>normNome(t.strTeam)===alvo)
+        ||times.find(t=>normNome(t.strTeam).includes(alvo)||alvo.includes(normNome(t.strTeam)));
+      if(achado&&achado.strBadge)return achado.strBadge;
+    }catch(e){}
+    return wikiLogo(nome);
+  })();
+  const comTeto=Promise.race([trabalho,new Promise(r=>setTimeout(()=>r(''),4500))]);
+  logoTimeCache.set(chave,comTeto);
+  const logo=await comTeto;
+  logoTimeCache.set(chave,logo);
+  if(!logo)setTimeout(()=>logoTimeCache.delete(chave),3600*1000);
+  return logo;
+}
 async function logoLiga(sport,league,leagueName){
   const chave=sport+'|'+league;
   if(logoLigaCache.has(chave))return logoLigaCache.get(chave);
@@ -93,17 +131,25 @@ async function logoLiga(sport,league,leagueName){
         const logo=logoDosLogos(j.logos); if(logo)return logo;
       }catch(e){}
     }
-    // TheSportsDB: badge/logo da liga pelo nome
+    // TheSportsDB: badge/logo da liga pelo nome (variantes: nome cheio,
+    // sem o país depois do ·, id da liga)
     const nome=leagueName||league;
-    if(nome){
-      try{
-        const j=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/search_all_leagues.php?l=${encodeURIComponent(nome)}`,7*24*3600*1000,3500);
-        const ligas=j.countrys||j.leagues||[];
-        const alvo=normNome(nome);
-        const achada=ligas.find(l=>normNome(l.strLeague)===alvo)||ligas[0];
-        if(achada&&(achada.strBadge||achada.strLogo))return achada.strBadge||achada.strLogo;
-      }catch(e){}
-    }
+    try{
+      /* TheSportsDB: lista geral de ligas (cache 7d) -> badge da liga */
+      const j=await fetchJson('https://www.thesportsdb.com/api/v1/json/123/all_leagues.php',7*24*3600*1000,5000);
+      const ligas=(j.leagues||[]).filter(l=>!S||!S.tsdb||normNome(l.strSport)===normNome(S.tsdb));
+      const alvo=normNome(String(nome||'').split('·')[0]);
+      const candidatas=ligas.filter(l=>{const n=normNome(l.strLeague);
+        return n===alvo||n.includes(alvo)||alvo.includes(n);})
+        .sort((a,b)=>a.strLeague.length-b.strLeague.length);
+      if(candidatas.length){
+        const d=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/lookupleague.php?id=${candidatas[0].idLeague}`,7*24*3600*1000,3500);
+        const liga=(d.leagues||[])[0];
+        if(liga&&(liga.strBadge||liga.strLogo))return liga.strBadge||liga.strLogo;
+      }
+    }catch(e){}
+    // Wikipédia PT/EN: imagem da página da competição
+    if(nome){const w=await wikiLogo(nome); if(w)return w;}
     return '';
   })();
   const comTeto=Promise.race([trabalho,new Promise(r=>setTimeout(()=>r(''),4000))]);
@@ -596,14 +642,14 @@ function estado365(g){
   return (g.homeCompetitor&&g.homeCompetitor.score>=0&&g.awayCompetitor&&g.awayCompetitor.score>=0
     &&new Date(g.startTime)<new Date())?'in':'pre';
 }
-function match365(sport,g){
+function match365(sport,g,compLogo){
   const h=g.homeCompetitor||{},a=g.awayCompetitor||{};
   const estado=estado365(g);
   const logo=c=>c.imageVersion?`https://imagecache.365scores.com/image/upload/f_png,w_96,h_96,c_limit,q_auto:eco,dpr_2,d_Competitors:default1.png/v${c.imageVersion}/Competitors/${c.id}`:'';
   const abbr=n=>(n||'').split(/\s+/).filter(w=>w.length>2).slice(0,2).map(w=>w[0]).join('').toUpperCase()
     ||(n||'').slice(0,3).toUpperCase();
   return { id:'365-'+g.id, sport, league:g.competitionDisplayName||SPORTS[sport].label,
-    leagueName:g.competitionDisplayName||SPORTS[sport].label, leagueLogo:'',
+    leagueName:g.competitionDisplayName||SPORTS[sport].label, leagueLogo:compLogo||'',
     priority:/superliga|mundial|champions|liga nacional|brasileir/i.test(g.competitionDisplayName||'')?0:5,
     date:g.startTime, name:(h.name||'')+' x '+(a.name||''), shortName:'',
     state:estado, completed:estado==='post',
@@ -618,7 +664,10 @@ async function matches365(sport,dateStr){
   const dia=new Date(dateStr+'T12:00:00Z');
   const j=await fetchJson(`https://webws.365scores.com/web/games/?${Q365}&sports=${SPORT365[sport]}`+
     `&startDate=${fmt365(dia)}&endDate=${fmt365(dia)}`,30000,6000);
-  return (j.games||[]).map(g=>match365(sport,g))
+  const compLogos={};
+  for(const c of j.competitions||[])if(c.id&&c.imageVersion)
+    compLogos[c.id]=`https://imagecache.365scores.com/image/upload/f_png,w_96,h_96,c_limit,q_auto:eco,dpr_2,d_Competitions:default1.png/v${c.imageVersion}/Competitions/${c.id}`;
+  return (j.games||[]).map(g=>match365(sport,g,compLogos[g.competitionId]))
     .sort((x,y)=>x.priority-y.priority||(x.state==='in'?0:1)-(y.state==='in'?0:1)
       ||new Date(x.date)-new Date(y.date));
 }
@@ -648,6 +697,7 @@ async function tenisMatches(dateStr){
   const partes=await Promise.allSettled(['atp','wta'].map(lg=>
     espn('tenis',lg,`scoreboard?dates=${ymd}&limit=100`,30000,6000)));
   const out=[];
+  const logosLiga={atp:await logoLiga('tenis','atp','ATP').catch(()=>''),wta:await logoLiga('tenis','wta','WTA').catch(()=>'' )};
   partes.forEach((parte,li)=>{
     if(parte.status!=='fulfilled')return;
     const league=li===0?'atp':'wta';
@@ -666,7 +716,7 @@ async function tenisMatches(dateStr){
           const away=lado(cs.find(c=>c.homeAway==='away')||cs[1]);
           const st=(comp.status||{}).type||{};
           out.push({id:'tenis-'+league+'-'+comp.id,sport:'tenis',league,
-            leagueName:ev.name||league.toUpperCase(),leagueLogo:'',priority:0,
+            leagueName:ev.name||league.toUpperCase(),leagueLogo:logosLiga[league]||'',priority:0,
             date:comp.date||ev.date,name:home.name+' x '+away.name,shortName:'',
             state:st.state||'pre',completed:!!st.completed,
             statusText:st.shortDetail||st.description||'',clock:'',period:(comp.status||{}).period||0,
@@ -745,7 +795,11 @@ async function getMatch365(sport,id){
   const gid=String(id).replace(/^365-/,'');
   const d=await fetchJson(`https://webws.365scores.com/web/game/?${Q365}&gameId=${gid}`,4000,6000);
   const jogo=d.game||{};
-  const base=match365(sport,jogo);
+  const comp365=(d.competitions||[]).find(c=>String(c.id)===String(jogo.competitionId));
+  const compLogo365=comp365&&comp365.imageVersion
+    ?`https://imagecache.365scores.com/image/upload/f_png,w_96,h_96,c_limit,q_auto:eco,dpr_2,d_Competitions:default1.png/v${comp365.imageVersion}/Competitions/${comp365.id}`
+    :await logoLiga(sport,jogo.competitionDisplayName||'',jogo.competitionDisplayName||'').catch(()=>'');
+  const base=match365(sport,jogo,compLogo365);
   const membros=new Map((jogo.members||[]).map(m=>[String(m.id),m]));
   const rosters=[['homeCompetitor',base.home],['awayCompetitor',base.away]].map(([lado,time])=>{
     const comp=jogo[lado]||{};
@@ -849,6 +903,7 @@ async function getMatch(sport,league,id){
   }
   for(const r of rosters)for(const p of r.roster)if(!p.headshot)p.headshot=fotoFallback(sport,p.id);
   const injuriesEspn=(s.injuries||[]).map(t=>({team:(t.team||{}).displayName||'',
+    logo:(((t.team||{}).logos||[])[0]||{}).href||(t.team||{}).logo||'',
     list:(t.injuries||[]).map(i=>({player:(i.athlete||{}).displayName||'',status:i.status||'',
       detail:((i.details||{}).type)||i.shortComment||'',retorno:''}))}))
     .filter(t=>t.list.length);
@@ -1718,6 +1773,26 @@ async function handler(req,res){
       if(!foto)return send(res,404,'{}');
       res.writeHead(200,{'Content-Type':foto.tipo,'Cache-Control':'public, max-age=604800'});
       return res.end(foto.bytes);
+    }
+    if(p==='/api/logo-time'||p==='/api/logo-liga'){
+      const nome=q.get('name')||'';
+      const logo=p==='/api/logo-time'?await logoTime(nome)
+        :await logoLiga(q.get('sport')||'',q.get('league')||nome,nome);
+      if(!logo)return send(res,404,'{}');
+      /* Serve os bytes pelo nosso servidor (igual foto de jogador): a
+         imagem carrega mesmo se o CDN da fonte estiver bloqueado/lento
+         na rede do celular. */
+      try{
+        const r=await fetch(logo,{headers:{'User-Agent':UA},signal:AbortSignal.timeout(6000)});
+        if(!r.ok)throw new Error('HTTP '+r.status);
+        const bytes=Buffer.from(await r.arrayBuffer());
+        res.writeHead(200,{'Content-Type':r.headers.get('content-type')||'image/png',
+          'Cache-Control':'public, max-age=604800'});
+        return res.end(bytes);
+      }catch(e){
+        res.writeHead(302,{Location:logo,'Cache-Control':'public, max-age=3600'});
+        return res.end();
+      }
     }
     if(p==='/api/webinfo') return send(res,200,JSON.stringify(await webInfo(q.get('q')||'')));
     if(p.startsWith('/api/conta/')){
