@@ -599,8 +599,22 @@ async function getMatch(sport,league,id){
   ]);
   base.leagueLogo=leagueLogo||base.leagueLogo||'';
   const broadcast=broadcastBase.slice();
-  for(const t of det365.tv||[])
-    if(t&&t.nome&&!broadcast.some(c=>c.nome===t.nome))broadcast.push(t);
+  for(const t of det365.tv||[]){
+    if(!t||!t.nome)continue;
+    /* 365scores PT confirmando canal brasileiro promove o detentor de
+       "jogos selecionados" pra confirmado; canal de fora não duplica
+       nome que já tem versão Brasil. */
+    const rotulo=t.rotulo||rotuloCanal365(t.nome,sport,league);
+    const atual=broadcast.find(c=>normNome(c.nome)===normNome(t.nome)
+      &&/Brasil/.test(c.rotulo)===/Brasil/.test(rotulo));
+    if(atual){
+      if(/selecionados/.test(atual.rotulo)&&rotulo&&!/selecionados/.test(rotulo))
+        atual.rotulo=rotulo;
+    }else if(/Brasil/.test(rotulo)
+      ||!broadcast.some(c=>normNome(c.nome)===normNome(t.nome)&&/Brasil/.test(c.rotulo)))
+      broadcast.push({nome:t.nome,rotulo});
+  }
+  broadcast.sort((a,b)=>(/Brasil/.test(b.rotulo)?1:0)-(/Brasil/.test(a.rotulo)?1:0));
   const officials=[...new Set([...(gi.officials||[]).map(o=>o.displayName||o.fullName).filter(Boolean),
     ...(det365.officials||[])])];
   /* Desfalques: ESPN + 365scores juntos, sem duplicar jogador */
@@ -756,8 +770,66 @@ async function noticiasDaPartida(sport,league,base,summary){
 const CANAIS_BR={'ESPN':'TV','Disney+':'Streaming','SporTV':'TV','Premiere':'TV',
   'Globo':'TV','Record':'TV','SBT':'TV','Band':'TV','CazéTV':'Streaming','TNT':'TV',
   'HBO Max':'Streaming','Max':'Streaming','Prime Video':'Streaming','Paramount+':'Streaming',
-  'YouTube':'Streaming','Combate':'TV','Nosso Futebol':'TV','Zapping':'Streaming',
-  'Apple TV':'Streaming','NBA League Pass':'Streaming','NFL+':'Streaming','DAZN':'Streaming'};
+  'Combate':'TV','Nosso Futebol':'TV','Zapping':'Streaming',
+  'Apple TV':'Streaming','NBA League Pass':'Streaming','NFL+':'Streaming','DAZN':'Streaming',
+  'Xsports':'TV','SportyNet':'Streaming','Canal GOAT':'Streaming','GE TV':'Streaming',
+  'BandSports':'TV','TNT Sports':'Streaming','MLB.TV':'Streaming','NFL Game Pass':'Streaming',
+  'WNBA League Pass':'Streaming','Globoplay':'Streaming'};
+/* Direitos de transmissão no Brasil por competição (ciclos vigentes em
+   2026/27–2027, conferidos em guias de direitos). É a base que NÃO depende
+   de busca web — do IP da Vercel o DuckDuckGo/Bing limita e o canal do
+   Brasil sumia (Leeds×Everton só com canais EUA). 'todos' = detentor exibe
+   todos os jogos; 'sel' = pacote de jogos selecionados, exibido como
+   "jogos selecionados" e confirmado p/ esta partida só quando ESPN PT,
+   365scores ou a busca web confirmam o confronto. Sem regra = sem chute. */
+const DIREITOS_BR={
+  'futebol:eng.1':[['ESPN','sel'],['Disney+','todos'],['CazéTV','sel']],
+  'futebol:eng.2':[['ESPN','sel'],['Disney+','sel']],
+  'futebol:esp.1':[['CazéTV','sel'],['SportyNet','sel']],
+  'futebol:esp.2':[['ESPN','sel'],['Disney+','sel']],
+  'futebol:ita.1':[['ESPN','sel'],['Disney+','todos'],['CazéTV','sel'],['SportyNet','sel']],
+  'futebol:ger.1':[['SporTV','sel'],['CazéTV','sel'],['Canal GOAT','sel'],['Xsports','sel']],
+  'futebol:fra.1':[['CazéTV','todos'],['Xsports','sel']],
+  'futebol:uefa.champions':[['HBO Max','todos'],['TNT','sel'],['SBT','sel']],
+  'futebol:por.1':[['ESPN','sel'],['Disney+','sel']],
+  'futebol:ned.1':[['ESPN','sel'],['Disney+','sel']],
+  'futebol:arg.1':[['ESPN','sel'],['Disney+','sel']],
+  'futebol:usa.1':[['Apple TV','todos']],
+  'futebol:ksa.1':[['Canal GOAT','sel'],['Xsports','sel'],['BandSports','sel']],
+  'futebol:bra.1':[['Premiere','sel'],['Globo','sel'],['SporTV','sel'],['Prime Video','sel'],['Record','sel'],['CazéTV','sel']],
+  'futebol:bra.2':[['ESPN','sel'],['Disney+','sel'],['SporTV','sel'],['Premiere','sel']],
+  'futebol:bra.3':[['Band','sel'],['SportyNet','sel']],
+  'futebol:bra.copa_do_brazil':[['Globo','sel'],['SporTV','sel'],['Premiere','sel'],['Prime Video','sel'],['ESPN','sel'],['Disney+','sel']],
+  'futebol:conmebol.libertadores':[['ESPN','sel'],['Disney+','sel'],['Globo','sel'],['Paramount+','sel'],['SporTV','sel']],
+  'futebol:conmebol.sudamericana':[['ESPN','sel'],['Disney+','sel'],['TNT Sports','sel']],
+  'futebol:bra.paulista':[['HBO Max','todos'],['Record','sel'],['CazéTV','sel'],['TNT','sel']],
+  'futebol:bra.carioca':[['Premiere','todos'],['Globo','sel'],['SporTV','sel'],['GE TV','sel']],
+  'futebol:fifa.world':[['CazéTV','todos'],['Globo','sel'],['SporTV','sel']],
+  'basquete:nba':[['NBA League Pass','todos'],['ESPN','sel'],['Disney+','sel'],['Prime Video','sel']],
+  'basquete:wnba':[['Prime Video','sel']],
+  'basquete:mens-college-basketball':[['ESPN','sel'],['Disney+','sel']],
+  'basquete:womens-college-basketball':[['ESPN','sel'],['Disney+','sel']],
+  'futebol-americano:nfl':[['NFL Game Pass','todos'],['ESPN','sel'],['Disney+','sel'],['SporTV','sel'],['GE TV','sel']],
+  'futebol-americano:college-football':[['ESPN','sel'],['Disney+','sel']],
+  'hoquei:nhl':[['Disney+','sel'],['ESPN','sel']],
+  'beisebol:mlb':[['MLB.TV','todos'],['ESPN','sel'],['Disney+','sel']],
+  'tenis:atp':[['ESPN','sel'],['Disney+','sel']],
+  'tenis:wta':[['CazéTV','sel']],
+};
+function direitosBr(sport,league){
+  return (DIREITOS_BR[sport+':'+league]||[]).map(([nome,cobertura])=>({nome,
+    rotulo:(CANAIS_BR[nome]||'TV')+' (Brasil)'+(cobertura==='sel'?' · jogos selecionados':'')}));
+}
+/* Canal vindo do 365scores (PT): se é detentor da competição ou canal
+   brasileiro conhecido, entra como Brasil; senão fica sem região (nunca
+   rotula canal de fora como brasileiro). */
+function rotuloCanal365(nome,sport,league){
+  /* só detentor da competição vira Brasil: DAZN/YouTube/Prime existem em
+     vários países e o 365scores pode listar o canal de outro país. */
+  const direito=direitosBr(sport,league).find(c=>normNome(c.nome)===normNome(nome));
+  if(direito)return direito.rotulo.replace(' · jogos selecionados','');
+  return '';
+}
 async function canaisBrasilWeb(base){
   const key='tvbr:'+normNome(base.home.name)+'|'+normNome(base.away.name)+'|'+String(base.date).slice(0,10);
   const hit=cacheGet(key); if(hit)return hit;
@@ -788,27 +860,44 @@ async function canaisBrasilWeb(base){
         achados.set(c,(achados.get(c)||0)+1);
     }
   };
-  for(const consulta of consultas){
-    try{
-      const html=await fetchText(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(consulta)}`,0,6000);
-      for(const bloco of html.split(/result__body/).slice(1,14))analisar(bloco);
-      if(achados.size>=2)break;
-    }catch(e){}
-  }
-  /* DuckDuckGo limita o IP de vez em quando: reserva no Bing, abrindo as
-     páginas dos resultados (onde assistir) e lendo o canal nelas. */
-  if(!achados.size){
-    try{
-      const html=await fetchText(
-        `https://www.bing.com/search?q=${encodeURIComponent(consultas[0])}&setlang=pt-BR`,0,6000);
-      for(const bloco of html.split(/b_algo/).slice(1,11))analisar(bloco);
-      if(!achados.size){
-        const urls=[...new Set([...html.matchAll(/href="(https?:\/\/[^"]+)"/g)].map(m=>m[1]))]
-          .filter(u=>!/bing\.com|microsoft\.com|msn\.com/.test(u)).slice(0,3);
-        const paginas=await Promise.all(urls.map(u=>fetchText(u,0,4000).catch(()=>'')));
-        for(const p of paginas)if(p)analisar(p);
-      }
-    }catch(e){}
+  /* Varredura em TODO lugar possível, tudo em paralelo (sequencial
+     estourava o teto e, do IP da Vercel, um buscador limita mas outro
+     passa): DuckDuckGo html+lite, Bing, Brave, Yahoo, consulta mirando
+     redes sociais públicas indexadas (YouTube/X/Instagram dos canais) e
+     abertura das páginas de "onde assistir" dos resultados. Só reforço:
+     a base são os direitos da competição + ESPN PT/EN + 365scores. */
+  const q0=encodeURIComponent(consultas[0]),q1=encodeURIComponent(consultas[1]);
+  const qSocial=encodeURIComponent(`${base.home.name} x ${base.away.name} ao vivo (site:youtube.com OR site:x.com OR site:instagram.com)`);
+  const fontes=[
+    [`https://html.duckduckgo.com/html/?q=${q0}`,/result__body/],
+    [`https://html.duckduckgo.com/html/?q=${q1}`,/result__body/],
+    [`https://lite.duckduckgo.com/lite/?q=${q0}`,/result-link/],
+    [`https://www.bing.com/search?q=${q0}&setlang=pt-BR&cc=BR`,/b_algo/],
+    [`https://search.brave.com/search?q=${q0}&country=br`,/snippet/],
+    [`https://br.search.yahoo.com/search?p=${q0}`,/algo/],
+    [`https://html.duckduckgo.com/html/?q=${qSocial}`,/result__body/],
+    [`https://www.bing.com/search?q=${qSocial}&setlang=pt-BR&cc=BR`,/b_algo/],
+  ];
+  const htmls=await Promise.all(fontes.map(([u])=>fetchText(u,0,3200).catch(()=>'')));
+  htmls.forEach((html,i)=>{
+    if(!html)return;
+    for(const bloco of html.split(fontes[i][1]).slice(1,14))analisar(bloco);
+  });
+  /* abre as páginas de onde assistir dos resultados (guias de TV) */
+  const urls=[...new Set(htmls.flatMap(h=>[...String(h).matchAll(/href="(https?:\/\/[^"]+)"/g)].map(m=>m[1])))]
+    .filter(u=>/mantosdofutebol|onefootball|bolavip|trivela|ge\.globo|espn\.com\.br|livesoccertv|flashscore|ondeassistir|futebolnatv|guiadetv/i.test(u))
+    .slice(0,4);
+  if(urls.length){
+    const paginas=await Promise.all(urls.map(u=>fetchText(u,0,3000).catch(()=>'')));
+    for(const p of paginas)if(p){
+      /* página inteira é grande: analisa em janelas ao redor dos times */
+      const texto=String(p).replace(/<[^>]+>/g,' ');
+      const nt=normNome(texto);
+      let idx=nt.indexOf(th);
+      let voltas=0;
+      while(idx>=0&&voltas<6){analisar(texto.slice(Math.max(0,idx-400),idx+900));
+        idx=nt.indexOf(th,idx+900);voltas++;}
+    }
   }
   // canal solto num trecho só pode ser ruído; com 2+ canais, exige repetição
   // ou mantém os dois mais citados (ex.: ESPN + Disney+ da Premier League)
@@ -819,35 +908,76 @@ async function canaisBrasilWeb(base){
 }
 async function transmissaoDaPartida(sport,league,id,base,summary,tv365){
   const canais=[];
-  const add=(nome,rotulo)=>{if(nome&&!canais.some(c=>c.nome===nome))canais.push({nome,rotulo:rotulo||''});};
+  /* dedupe por nome+lado: "ESPN (Brasil)" e "ESPN (EUA)" são entradas
+     distintas; no fim, se há versão Brasil, a de fora do mesmo nome sai.
+     Confirmação posterior (web/365/ESPN PT) promove "jogos selecionados"
+     pra canal confirmado desta partida. */
+  const add=(nome,rotulo)=>{
+    if(!nome)return;
+    const brasil=/Brasil/.test(rotulo||'');
+    const atual=canais.find(c=>normNome(c.nome)===normNome(nome)
+      &&/Brasil/.test(c.rotulo)===brasil);
+    if(atual){
+      if(brasil&&/selecionados/.test(atual.rotulo)&&!/selecionados/.test(rotulo||''))
+        atual.rotulo=rotulo;
+      else if(!atual.rotulo&&rotulo)atual.rotulo=rotulo;
+      return;
+    }
+    canais.push({nome,rotulo:rotulo||''});
+  };
   const rotuloDe=(b,regiaoPadrao)=>{
     const regiao=String(b.region||(b.media||{}).region||regiaoPadrao||'').toLowerCase();
     const tipo=/stream/i.test(((b.type||{}).shortName||'')+' '+((b.type||{}).longName||''))?'Streaming':'TV';
     const pais={br:'Brasil',us:'EUA',uk:'Reino Unido',gb:'Reino Unido'}[regiao];
     return pais?tipo+' ('+pais+')':'';
   };
-  // 1) Brasil: ESPN PT (region=br) + busca web confirmando o confronto
-  for(const b of summary.broadcasts||[])
-    add((b.media||{}).shortName||(b.media||{}).name,rotuloDe(b,'br'));
-  for(const b of ((summary.header||{}).competitions||[])[0]?.broadcasts||[])
-    add((b.media||{}).shortName,rotuloDe(b,'br'));
-  const brWeb=await Promise.race([canaisBrasilWeb(base).catch(()=>[]),
-    new Promise(r=>setTimeout(()=>r([]),4500))]);
-  for(const c of brWeb)add(c.nome,c.rotulo);
-  // 2) fora do Brasil: ESPN EN com região + TV do 365scores
-  if(SPORTS[sport]&&SPORTS[sport].espn){
-    try{
-      const en=await fetchJson(`https://site.api.espn.com/apis/site/v2/sports/${SPORTS[sport].espn}/${league}/summary?event=${encodeURIComponent(id)}&lang=en&region=us`,10*60*1000,4000);
-      for(const b of en.broadcasts||[])add((b.media||{}).shortName||(b.media||{}).name,rotuloDe(b,'us'));
-      for(const b of ((en.header||{}).competitions||[])[0]?.broadcasts||[])
-        add((b.media||{}).shortName,rotuloDe(b,'us'));
-    }catch(e){}
+  // 1) Base instantânea, sem rede: direitos da competição no Brasil.
+  //    Mesmo com busca web bloqueada/lenta na Vercel, o Brasil aparece.
+  for(const c of direitosBr(sport,league))add(c.nome,c.rotulo);
+  // 2) ESPN PT: só rotula Brasil com região br ou canal brasileiro que
+  //    não é nome compartilhado com os EUA (ESPN/Disney+ existem nos dois).
+  const NOMES_AMBOS_LADOS=new Set(['espn','disney+','prime video','paramount+','apple tv','dazn','youtube']);
+  const addEspnPt=b=>{
+    const nome=(b.media||{}).shortName||(b.media||{}).name;
+    if(!nome)return;
+    const regiao=String(b.region||(b.media||{}).region||'').toLowerCase();
+    if(regiao==='br'||(!regiao&&CANAIS_BR[nome]&&!NOMES_AMBOS_LADOS.has(normNome(nome))))
+      add(nome,(CANAIS_BR[nome]||'TV')+' (Brasil)');
+    else add(nome,rotuloDe(b,''));
+  };
+  for(const b of summary.broadcasts||[])addEspnPt(b);
+  for(const b of ((summary.header||{}).competitions||[])[0]?.broadcasts||[])addEspnPt(b);
+  // 3) Reforços EM PARALELO (antes era sequencial: busca web 4,5s + ESPN EN
+  //    estourava o teto de 5s da partida e zerava a transmissão inteira).
+  const buscaWeb=Promise.race([canaisBrasilWeb(base).catch(()=>[]),
+    new Promise(r=>setTimeout(()=>r([]),4000))]);
+  const buscaEn=(SPORTS[sport]&&SPORTS[sport].espn)
+    ?fetchJson(`https://site.api.espn.com/apis/site/v2/sports/${SPORTS[sport].espn}/${league}/summary?event=${encodeURIComponent(id)}&lang=en&region=us`,10*60*1000,3000).catch(()=>null)
+    :Promise.resolve(null);
+  const [brWeb,en]=await Promise.all([buscaWeb,buscaEn]);
+  /* Com regra de direitos, a busca web só CONFIRMA detentor da lista
+     (página velha cita canal que já perdeu o direito, ex.: ESPN na
+     LaLiga 2026/27). Sem regra, a web é a fonte do canal brasileiro. */
+  const detentores=new Set(direitosBr(sport,league).map(c=>normNome(c.nome)));
+  for(const c of brWeb)
+    if(!detentores.size||detentores.has(normNome(c.nome)))add(c.nome,c.rotulo);
+  if(en){
+    for(const b of en.broadcasts||[])add((b.media||{}).shortName||(b.media||{}).name,rotuloDe(b,'us'));
+    for(const b of ((en.header||{}).competitions||[])[0]?.broadcasts||[])
+      add((b.media||{}).shortName,rotuloDe(b,'us'));
   }
-  for(const t of tv365||[])add(typeof t==='string'?t:t.nome,(t&&t.rotulo)||'');
-  if(base.broadcast)for(const n of base.broadcast.split('·'))add(n.trim(),'');
+  for(const t of tv365||[]){
+    const nome=typeof t==='string'?t:t.nome;
+    add(nome,(t&&t.rotulo)||rotuloCanal365(nome,sport,league));
+  }
+  if(base.broadcast)for(const n of base.broadcast.split('·'))
+    add(n.trim(),rotuloCanal365(n.trim(),sport,league));
+  /* mesmo nome dos dois lados: fica só o Brasil */
+  const nomesBr=new Set(canais.filter(c=>/Brasil/.test(c.rotulo)).map(c=>normNome(c.nome)));
+  const limpos=canais.filter(c=>/Brasil/.test(c.rotulo)||!nomesBr.has(normNome(c.nome)));
   /* Brasil primeiro, igual ao interno */
-  canais.sort((a,b)=>(/Brasil/.test(b.rotulo)?1:0)-(/Brasil/.test(a.rotulo)?1:0));
-  return canais.slice(0,8);
+  limpos.sort((a,b)=>(/Brasil/.test(b.rotulo)?1:0)-(/Brasil/.test(a.rotulo)?1:0));
+  return limpos.slice(0,10);
 }
 
 /* Forma recente p/ projeções — NUNCA vazia por falta de dado numa fonte só.
