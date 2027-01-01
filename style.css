@@ -734,3 +734,31 @@ button{min-height:36px}
 .lance-novo{animation:lance-novo 1.2s ease-out}
 @keyframes lance-novo{0%{background:rgba(34,197,94,.28);transform:translateX(10px);opacity:0}
   100%{background:transparent;transform:none;opacity:1}}
+
+/* telinha detalhada por esporte */
+.endzone-txt{fill:#fff;font:800 5.5px Archivo,sans-serif;text-anchor:middle;letter-spacing:1.5px}
+.jarda-txt{fill:rgba(255,255,255,.85);font:700 3.6px Archivo,sans-serif;text-anchor:middle}
+.seta-ataque{animation:seta-pulsa 1s ease-in-out infinite}
+@keyframes seta-pulsa{50%{opacity:.45}}
+.linha-campanha{animation:campanha-flui 1.2s linear infinite}
+@keyframes campanha-flui{to{stroke-dashoffset:-9.2}}
+.telinha-ataque.centro{left:50%;transform:translateX(-50%)}
+.campanha-resumo{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  padding:10px 16px;background:var(--card2);font-size:13px}
+.campanha-resumo b{color:var(--ambar,#f5b83d)}
+.campanha-resumo span{color:var(--mut)}
+.lance-detalhe{display:block;color:var(--mut);font-size:12px;font-weight:500;margin-top:2px}
+.lance-novo{animation:lance-novo 1.6s ease-out}
+@keyframes lance-novo{0%{background:rgba(34,197,94,.35)}100%{background:transparent}}
+.bola-hoquei{width:14px;height:14px;margin:-7px 0 0 -7px;background:#0f172a;border-color:#fff}
+.bola-hoquei i{display:none}
+.bola-futebol-americano{border-radius:50%/60%;transform:rotate(-30deg)}
+
+/* filtro Ao vivo em destaque: vermelho pulsando */
+.filtros button.filtro-aovivo{background:rgba(220,38,38,.16);color:#f87171;
+  border:1.5px solid #dc2626;display:inline-flex;align-items:center;gap:7px;
+  animation:aovivo-pulsa 1.4s ease-in-out infinite}
+.filtros button.filtro-aovivo .ponto-vivo{background:#ef4444}
+.filtros button.filtro-aovivo.ativo{background:#dc2626;color:#fff;border-color:#dc2626}
+.filtros button.filtro-aovivo.ativo .ponto-vivo{background:#fff}
+@keyframes aovivo-pulsa{50%{box-shadow:0 0 0 5px rgba(220,38,38,.18)}}

@@ -31,7 +31,7 @@ const SPORTS = {
   beisebol: { label: 'Beisebol', espn: 'baseball', leagues: [['mlb','MLB']]},
   tenis: { label: 'Tênis', espn: 'tennis', leagues: [['atp','ATP'],['wta','WTA']]},
   handebol: { label: 'Handebol', espn: null, tsdb: 'Handball', leagues: [] },
-  rugby: { label: 'Rugby', espn: 'rugby', leagues: [['164205','Top 14'],['270559','Premiership'],['242041','URC']] },
+  rugby: { label: 'Rugby', espn: 'rugby', leagues: [['270559','Top 14 (França)'],['242041','Super Rugby Pacific'],['180659','Six Nations'],['164205','Copa do Mundo de Rugby'],['289262','Major League Rugby']] },
   volei: { label: 'Vôlei', espn: null, tsdb: 'Volleyball', leagues: [] },
 };
 
@@ -155,7 +155,14 @@ async function tsdbMatches(sport, dateStr){
 
 async function getMatches(sport, dateStr){
   const S=SPORTS[sport]; if(!S) throw new Error('esporte inválido');
-  if(!S.espn) return { matches: await tsdbMatches(sport,dateStr), updatedAt:Date.now() };
+  if(sport==='tenis') return { matches: await tenisMatches(dateStr), updatedAt:Date.now() };
+  if(!S.espn){ // handebol/vôlei: 365scores (lista real) + TheSportsDB de reserva
+    const [m365,mtsdb]=await Promise.all([matches365(sport,dateStr).catch(()=>[]),
+      tsdbMatches(sport,dateStr).catch(()=>[])]);
+    const vistos=new Set(m365.map(m=>normNome(m.home.name)+'|'+normNome(m.away.name)));
+    const extras=mtsdb.filter(m=>!vistos.has(normNome(m.home.name)+'|'+normNome(m.away.name)));
+    return { matches: m365.concat(extras), updatedAt:Date.now() };
+  }
   const ymd=dateStr.replace(/-/g,'');
   const results=await Promise.allSettled(S.leagues.map(async ([league,name],i)=>{
     const j=await espn(sport,league,`scoreboard?dates=${ymd}&limit=100`, 2500);
@@ -313,8 +320,35 @@ function minutoDe(clock){
   const m=String(clock||'').match(/(\d+)\s*'?(?:\+(\d+))?/);
   return m?Number(m[1])+(m[2]?Number(m[2])/100:0):0;
 }
-function playsOf(summary,base){
+const TIPO_FA={'Pass Reception':'Passe completo','Pass Incompletion':'Passe incompleto',
+  'Passing Touchdown':'Touchdown de passe!','Rushing Touchdown':'Touchdown correndo!',
+  Rush:'Corrida','Field Goal Good':'Field goal!','Field Goal Missed':'Field goal perdido',
+  Punt:'Punt',Kickoff:'Kickoff',Sack:'Sack!','Pass Interception Return':'Interceptação!',
+  'Fumble Recovery (Own)':'Fumble recuperado','Fumble Recovery (Opponent)':'Fumble recuperado!',
+  'Fumble Return Touchdown':'Touchdown de fumble!','Interception Return Touchdown':'Touchdown de interceptação!',
+  Penalty:'Falta',Timeout:'Tempo técnico','End Period':'Fim do quarto','End of Game':'Fim de jogo',
+  'Two-minute warning':'Aviso dos 2 minutos','Extra Point Good':'Ponto extra!',
+  'Extra Point Missed':'Ponto extra perdido','Two Point Pass':'Conversão de 2 pontos',
+  'Two Point Rush':'Conversão de 2 pontos',Safety:'Safety!','Blocked Punt':'Punt bloqueado',
+  'Blocked Field Goal':'Field goal bloqueado','Kickoff Return (Offense)':'Retorno de kickoff',
+  'Punt Return':'Retorno de punt'};
+const TIPO_HOQUEI={'Goal':'Gol!','Shot':'Chute','Missed Shot':'Chute pra fora','Missed':'Chute pra fora',
+  'Blocked Shot':'Chute bloqueado','Blocked':'Chute bloqueado','Face Off':'Faceoff','Hit':'Body check','Penalty':'Penalidade',
+  'Stoppage':'Paralisação','Giveaway':'Perda de posse','Takeaway':'Roubo de puck',
+  'Period Start':'Início do período','Period End':'Fim do período','Game End':'Fim de jogo',
+  'Shootout Goal':'Gol no shootout','Shootout Miss':'Erro no shootout'};
+function playsOf(summary,base,sport){
   let raw=summary.plays||summary.scoringPlays||[];
+  /* Futebol americano na ESPN não tem plays soltos: vem em drives
+     (campanhas), cada uma com suas jogadas — sem isso era "sem lances". */
+  if(!raw.length&&summary.drives){
+    const vistos=new Set();raw=[];
+    for(const d of [...(summary.drives.previous||[]),summary.drives.current].filter(Boolean))
+      for(const p of d.plays||[]){
+        if(vistos.has(p.id))continue;vistos.add(p.id);
+        raw.push({...p,team:{id:String(((p.start||{}).team||{}).id||(d.team||{}).id||'')}});
+      }
+  }
   /* Elenco da partida p/ achar o jogador citado no commentary (minuto a
      minuto vem sem participants — sem isso o lance ficava só com ponto). */
   const elenco=[];
@@ -395,6 +429,12 @@ function playsOf(summary,base){
     const player=ath.displayName||(citado?citado.name:'');
     const playerId=ath.id?String(ath.id):(citado?citado.id:'');
     let tipoFinal=tipo||tipoNoTexto(text);
+    if(sport==='futebol-americano'&&TIPO_FA[tipoFinal])tipoFinal=TIPO_FA[tipoFinal];
+    if(sport==='hoquei'&&TIPO_HOQUEI[tipoFinal])tipoFinal=TIPO_HOQUEI[tipoFinal];
+    if(sport==='beisebol')tipoFinal={'Resultado da jogada':'Resultado da rebatida',
+      'Start Batter/Pitcher':'Novo rebatedor','Batter Reached On Error - Batter To First':'Erro de campo',
+      'Strikeout':'Strikeout','Single':'Simples','Double':'Dupla','Triple':'Tripla',
+      'Home Run':'Home run!','Walk':'Walk','Field Out':'Eliminado em campo'}[tipoFinal]||tipoFinal;
     if(tipoFinal==='Gol!')tipoFinal='Gol';
     if(tipoFinal==='Finalização'||tipoFinal==='Chute para fora')
       tipoFinal=tipoNoTexto(text)||'Finalização';
@@ -418,11 +458,19 @@ function playsOf(summary,base){
       homeScore:p.homeScore!=null?p.homeScore:null, awayScore:p.awayScore!=null?p.awayScore:null,
       teamId, player:tipoFinal==='Escanteio'?'':player,
       playerId,
-      x:(p.coordinate&&typeof p.coordinate.x==='number')?p.coordinate.x:null,
-      y:(p.coordinate&&typeof p.coordinate.y==='number')?p.coordinate.y:null });
+      ...(()=>{const c=p.coordinate||{};
+        if(typeof c.x!=='number'||Math.abs(c.x)>1000||Math.abs(c.y)>1000)return {x:null,y:null};
+        if(sport==='hoquei')return {x:50+c.x/2,y:50-c.y/0.85}; // rink -100..100 / -42..42
+        if(sport==='basquete')return {x:c.x>50?c.x/2.5:c.x*2,y:c.y>50?c.y/2.5:c.y*2};
+        return {x:c.x,y:c.y};})(),
+      yardLine:(p.end&&p.end.yardLine!=null)?p.end.yardLine:null,
+      downTexto:(p.end&&p.end.downDistanceText)||'' });
   }
   // ordem cronológica real por minuto; placar corrido nos lances de gol
-  out.sort((a,b)=>minutoDe(a.clock)-minutoDe(b.clock));
+  /* FA/hóquei/basquete: a ESPN já manda cronológico (relógio decrescente
+     confunde a ordenação) — mantém a ordem da fonte e inverte no fim. */
+  if(!['futebol-americano','hoquei','basquete'].includes(sport))
+    out.sort((a,b)=>minutoDe(a.clock)-minutoDe(b.clock));
   let gh=0,ga=0;
   const homeId=String((((summary.header||{}).competitions||[])[0]||{}).competitors?.find(c=>c.homeAway==='home')?.team?.id||'');
   for(const p of out){
@@ -447,7 +495,7 @@ function mesmoTime365(nome365,nomeEspn){
   return fa.some(w=>fb.some(v=>v===w||v.startsWith(w.slice(0,4))&&w.startsWith(v.slice(0,4))));
 }
 async function detalhes365(sport,base){
-  const vazio={officials:[],capacity:null,venue:'',injuries:[],tv:[],shots:[]};
+  const vazio={officials:[],capacity:null,venue:'',injuries:[],tv:[],shots:[],plays:[],stages:[]};
   if(!SPORT365[sport])return vazio;
   const dia=String(base.date).slice(0,10).split('-').reverse().join('/');
   const q='appTypeId=5&langId=31&timezoneName=America/Boa_Vista';
@@ -486,6 +534,9 @@ async function detalhes365(sport,base){
       gol:((e.outcome||{}).name||'')==='Gol',player:atleta.name||''};
   }).filter(Boolean);
   return {
+    plays:plays365(jogo,base),
+    stages:(jogo.stages||[]).filter(st=>st.homeCompetitorScore>=0)
+      .map(st=>({nome:st.name,home:st.homeCompetitorScore,away:st.awayCompetitorScore})),
     shots,
     officials:(jogo.officials||[]).map(o=>o.name).filter(Boolean),
     capacity:(jogo.venue&&jogo.venue.capacity)||null,
@@ -533,7 +584,228 @@ async function climaDaPartida(sport,cidade,pais,dataISO){
   if(vento!=null)partes.push('vento '+Math.round(vento)+' km/h');
   return partes.filter(Boolean).join(' · ');
 }
+/* ============ cobertura por esporte (pedido 01/01: nenhum esporte sem
+   cobertura — vasculhar ESPN, 365scores, TheSportsDB e APIs públicas
+   oficiais de sites/apps semelhantes, sempre atualizado) ============ */
+const Q365='appTypeId=5&langId=31&timezoneName=America/Boa_Vista';
+const fmt365=d=>`${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
+function estado365(g){
+  const t=(g.statusText||'')+' '+(g.shortStatusText||'');
+  if(/fim|encerrad|final/i.test(t))return 'post';
+  if(g.gameTime>0||/intervalo|ao vivo|set|tempo|quarto|período|periodo/i.test(t))return 'in';
+  return (g.homeCompetitor&&g.homeCompetitor.score>=0&&g.awayCompetitor&&g.awayCompetitor.score>=0
+    &&new Date(g.startTime)<new Date())?'in':'pre';
+}
+function match365(sport,g){
+  const h=g.homeCompetitor||{},a=g.awayCompetitor||{};
+  const estado=estado365(g);
+  const logo=c=>c.imageVersion?`https://imagecache.365scores.com/image/upload/f_png,w_96,h_96,c_limit,q_auto:eco,dpr_2,d_Competitors:default1.png/v${c.imageVersion}/Competitors/${c.id}`:'';
+  const abbr=n=>(n||'').split(/\s+/).filter(w=>w.length>2).slice(0,2).map(w=>w[0]).join('').toUpperCase()
+    ||(n||'').slice(0,3).toUpperCase();
+  return { id:'365-'+g.id, sport, league:g.competitionDisplayName||SPORTS[sport].label,
+    leagueName:g.competitionDisplayName||SPORTS[sport].label, leagueLogo:'',
+    priority:/superliga|mundial|champions|liga nacional|brasileir/i.test(g.competitionDisplayName||'')?0:5,
+    date:g.startTime, name:(h.name||'')+' x '+(a.name||''), shortName:'',
+    state:estado, completed:estado==='post',
+    statusText:g.shortStatusText||g.statusText||'', clock:g.gameTimeDisplay||'', period:0,
+    home:{id:String(h.id||''),name:h.name||'—',short:'',abbr:abbr(h.name),logo:logo(h),
+      score:estado==='pre'||h.score<0?null:h.score,winner:!!h.isWinner,record:''},
+    away:{id:String(a.id||''),name:a.name||'—',short:'',abbr:abbr(a.name),logo:logo(a),
+      score:estado==='pre'||a.score<0?null:a.score,winner:!!a.isWinner,record:''},
+    venue:(g.venue&&g.venue.name)||'', broadcast:'' };
+}
+async function matches365(sport,dateStr){
+  const dia=new Date(dateStr+'T12:00:00Z');
+  const j=await fetchJson(`https://webws.365scores.com/web/games/?${Q365}&sports=${SPORT365[sport]}`+
+    `&startDate=${fmt365(dia)}&endDate=${fmt365(dia)}`,30000,6000);
+  return (j.games||[]).map(g=>match365(sport,g))
+    .sort((x,y)=>x.priority-y.priority||(x.state==='in'?0:1)-(y.state==='in'?0:1)
+      ||new Date(x.date)-new Date(y.date));
+}
+/* Lances do 365scores (events): gol/ponto/cartão/substituição/set etc. */
+function plays365(jogo,base){
+  const membros=new Map((jogo.members||[]).map(m=>[String(m.id),m]));
+  const homeId=String((jogo.homeCompetitor||{}).id||'');
+  let gh=0,ga=0;
+  const evs=(jogo.events||[]).slice().sort((x,y)=>(x.order||0)-(y.order||0));
+  const out=evs.map((e,i)=>{
+    const casa=String(e.competitorId)===homeId;
+    const tipo=((e.eventType||{}).name)||'Lance';
+    const atleta=membros.get(String(e.playerId))||{};
+    const pontua=/gol|ponto|try|try|convers|penalidade|field goal|touchdown|home run|corrida/i.test(tipo);
+    if(pontua){if(casa)gh++;else ga++;}
+    return { id:'365ev-'+i+'-'+(e.gameTime||''), period:e.stageId===7||e.stageId===102?1:2,
+      clock:e.gameTimeDisplay||(e.gameTime!=null?e.gameTime+"'":''), text:atleta.name||'',
+      type:tipo, scoring:pontua, homeScore:pontua?gh:null, awayScore:pontua?ga:null,
+      teamId:casa?String(base.home.id):String(base.away.id),
+      player:atleta.name||'', playerId:'', x:null, y:null };
+  });
+  return out.reverse();
+}
+/* Tênis: a ESPN agrupa por torneio; cada partida individual vira um jogo */
+async function tenisMatches(dateStr){
+  const ymd=dateStr.replace(/-/g,'');
+  const partes=await Promise.allSettled(['atp','wta'].map(lg=>
+    espn('tenis',lg,`scoreboard?dates=${ymd}&limit=100`,30000,6000)));
+  const out=[];
+  partes.forEach((parte,li)=>{
+    if(parte.status!=='fulfilled')return;
+    const league=li===0?'atp':'wta';
+    for(const ev of parte.value.events||[])
+      for(const grp of ev.groupings||[])
+        for(const comp of grp.competitions||[]){
+          const cs=comp.competitors||[];if(cs.length<2)continue;
+          const lado=c=>{const at=c.athlete||{};
+            const sets=(c.linescores||[]).map(x=>x.value);
+            return {id:String(c.id||''),name:at.displayName||'—',short:at.shortName||'',
+              abbr:(at.displayName||'').split(/\s+/).slice(-1)[0].slice(0,3).toUpperCase(),
+              logo:(at.flag||{}).href||'',
+              score:sets.filter(v=>v!=null).length?sets.reduce((s2,v)=>s2+(v||0),0):null,
+              sets,winner:!!c.winner,record:''};};
+          const home=lado(cs.find(c=>c.homeAway==='home')||cs[0]);
+          const away=lado(cs.find(c=>c.homeAway==='away')||cs[1]);
+          const st=(comp.status||{}).type||{};
+          out.push({id:'tenis-'+league+'-'+comp.id,sport:'tenis',league,
+            leagueName:ev.name||league.toUpperCase(),leagueLogo:'',priority:0,
+            date:comp.date||ev.date,name:home.name+' x '+away.name,shortName:'',
+            state:st.state||'pre',completed:!!st.completed,
+            statusText:st.shortDetail||st.description||'',clock:'',period:(comp.status||{}).period||0,
+            home,away,venue:(comp.venue&&comp.venue.fullName)||'',
+            court:(comp.venue&&comp.venue.court)||'',
+            agrupamento:(grp.grouping||{}).displayName||'',broadcast:''});
+        }
+  });
+  return out.sort((x,y)=>(x.state==='in'?0:1)-(y.state==='in'?0:1)||new Date(x.date)-new Date(y.date)).slice(0,160);
+}
+/* Beisebol: play-by-play oficial da MLB (statsapi pública) quando a ESPN
+   não traz plays — entrada, contagem, bases, descrição de cada rebatida */
+const EVENTO_MLB={strikeout:'Strikeout',single:'Simples',double:'Dupla',triple:'Tripla',
+  home_run:'Home run!',walk:'Walk (base por bolas)',hit_by_pitch:'Atingido pelo arremesso',
+  field_out:'Eliminado em campo',force_out:'Force out',grounded_into_double_play:'Double play',
+  double_play:'Double play',triple_play:'Triple play',sac_fly:'Sacrifice fly',
+  sac_bunt:'Sacrifice bunt',field_error:'Erro de campo',stolen_base:'Base roubada',
+  caught_stealing:'Pego roubando base',wild_pitch:'Wild pitch',passed_ball:'Passed ball',
+  balk:'Balk',intent_walk:'Walk intencional',runner_double_play:'Double play'};
+async function playsMlb(base){
+  const diaBase=new Date(String(base.date).slice(0,10)+'T12:00:00Z');
+  let jogos=[];
+  for(const delta of [0,-1,1]){
+    const dia=new Date(diaBase.getTime()+delta*864e5).toISOString().slice(0,10);
+    const sched=await fetchJson(`https://statsapi.mlb.com/api/v1/schedule?sportId=1&date=${dia}`,3600*1000,5000).catch(()=>null);
+    jogos=((sched&&sched.dates&&sched.dates[0]&&sched.dates[0].games)||[]);
+    if(jogos.some(x=>mesmoTime365(x.teams.home.team.name,base.home.name)))break;
+  }
+  const g=jogos.find(x=>mesmoTime365(x.teams.home.team.name,base.home.name)
+    &&mesmoTime365(x.teams.away.team.name,base.away.name));
+  if(!g)return null;
+  const feed=await fetchJson(`https://statsapi.mlb.com/api/v1.1/game/${g.gamePk}/feed/live`,
+    base.state==='in'?4000:3600*1000,6000).catch(()=>null);
+  const all=(feed&&feed.liveData&&feed.liveData.plays&&feed.liveData.plays.allPlays)||[];
+  if(!all.length)return null;
+  const plays=all.filter(p=>p.result&&p.result.description).map(p=>({
+    id:'mlb-'+p.about.atBatIndex, period:p.about.inning,
+    clock:p.about.inning+'ª '+(p.about.isTopInning?'alta':'baixa'),
+    text:p.result.description, type:EVENTO_MLB[p.result.eventType]||p.result.event||'Lance',
+    scoring:!!p.about.isScoringPlay, homeScore:p.result.homeScore, awayScore:p.result.awayScore,
+    teamId:p.about.isTopInning?String(base.away.id):String(base.home.id),
+    player:(p.matchup&&p.matchup.batter&&p.matchup.batter.fullName)||'', playerId:'',
+    x:null,y:null, outs:p.count&&p.count.outs }));
+  const ls=(feed.liveData&&feed.liveData.linescore)||{};
+  const off=(ls.offense||{});
+  return { plays:plays.reverse(),
+    situacao:{entrada:ls.currentInning||0, metade:ls.isTopInning?'alta':'baixa',
+      bolas:ls.balls,strikes:ls.strikes,outs:ls.outs,
+      bases:{primeira:!!off.first,segunda:!!off.second,terceira:!!off.third},
+      rebatedor:(off.batter||{}).fullName||'', arremessador:(off.pitcher||{}).fullName||''} };
+}
+/* Futebol americano: situação (down/distância/posse) e campanha atual */
+function situacaoFA(summary,base){
+  const drives=summary.drives||{};
+  const atual=drives.current||(drives.previous||[]).slice(-1)[0];
+  if(!atual)return null;
+  const plays=atual.plays||[];
+  const ultimo=plays[plays.length-1]||{};
+  const fim=ultimo.end||ultimo.start||{};
+  const posseId=String((atual.team||{}).id||'');
+  const corridas=plays.filter(p=>/rush/i.test((p.type||{}).text||'')).length;
+  const passes=plays.filter(p=>/pass|sack/i.test((p.type||{}).text||'')).length;
+  return { posseId, posseAbbr:(atual.team||{}).abbreviation||'',
+    down:fim.down||null, distancia:fim.distance!=null?fim.distance:null,
+    jardasProGol:fim.yardsToEndzone!=null?fim.yardsToEndzone:null,
+    yardLine:fim.yardLine!=null?fim.yardLine:null,
+    textoPosse:fim.possessionText||'', textoDown:fim.downDistanceText||'',
+    campanha:{descricao:atual.description||'', resultado:atual.result||'',
+      inicioYardLine:atual.start&&atual.start.yardLine!=null?atual.start.yardLine:null,
+      inicioTexto:(atual.start&&atual.start.text)||'',
+      jogadas:plays.length, corridas, passes,
+      jardas:plays.reduce((s2,p)=>s2+(p.statYardage||0),0)} };
+}
+/* Partida handebol/vôlei (365scores) no mesmo formato das outras */
+async function getMatch365(sport,id){
+  const gid=String(id).replace(/^365-/,'');
+  const d=await fetchJson(`https://webws.365scores.com/web/game/?${Q365}&gameId=${gid}`,4000,6000);
+  const jogo=d.game||{};
+  const base=match365(sport,jogo);
+  const membros=new Map((jogo.members||[]).map(m=>[String(m.id),m]));
+  const rosters=[['homeCompetitor',base.home],['awayCompetitor',base.away]].map(([lado,time])=>{
+    const comp=jogo[lado]||{};
+    const lista=((comp.lineups||{}).members||[]).map(m=>{
+      const at=membros.get(String(m.id))||{};
+      return {id:String(m.id),name:at.name||'',position:(m.position||{}).name||'',
+        grupo:'',jersey:m.jerseyNumber||'',starter:m.status===1,headshot:'',stats:{}};
+    }).filter(p=>p.name);
+    return {teamId:String(time.id),formation:'',provavel:!lista.length,roster:lista};
+  });
+  const stages=(jogo.stages||[]).filter(st=>st.homeCompetitorScore>=0);
+  const sets=stages.filter(st=>!/atual|sets/i.test(st.name)).map(st=>
+    ({nome:st.name,home:st.homeCompetitorScore,away:st.awayCompetitorScore}));
+  const news=await noticiasDaPartida(sport,base.league,base,{}).catch(()=>[]);
+  return { match:base, venue:(jogo.venue&&jogo.venue.name)||base.venue||'', city:'',
+    attendance:jogo.attendance||null, capacity:(jogo.venue&&jogo.venue.capacity)||null,
+    weather:'', officials:(jogo.officials||[]).map(o=>o.name).filter(Boolean),
+    broadcast:[], venueImage:'', stats:[], players:[], rosters, injuries:[], news,
+    leaders:[], shots:[], plays:(()=>{const p=plays365(jogo,base);
+      if(p.length)return p;
+      return sets.filter(st=>st.home>0||st.away>0).map((st,i)=>({
+        id:'set-'+i,period:i+1,clock:st.nome,text:`${base.home.name} ${st.home} × ${st.away} ${base.away.name}`,
+        type:'Fim do '+(sport==='volei'?'set':'tempo'),scoring:true,
+        homeScore:sets.slice(0,i+1).filter(x=>x.home>x.away).length,
+        awayScore:sets.slice(0,i+1).filter(x=>x.away>x.home).length,
+        teamId:st.home>st.away?String(base.home.id):String(base.away.id),
+        player:'',playerId:'',x:null,y:null})).reverse();})(), sets,
+    situacao:{sets}, updatedAt:Date.now() };
+}
+/* Partida de tênis individual + lances do 365scores quando existirem */
+async function getMatchTenis(league,id){
+  const compId=String(id).replace(/^tenis-(atp|wta)-/,'');
+  const hoje=new Date();let achada=null;
+  for(const delta of [0,-1,1,-2,2]){
+    const dia=new Date(hoje.getTime()+delta*864e5).toISOString().slice(0,10);
+    const lista=await tenisMatches(dia).catch(()=>[]);
+    achada=lista.find(m=>m.id==='tenis-'+league+'-'+compId);
+    if(achada)break;
+  }
+  if(!achada)throw new Error('partida de tênis não encontrada');
+  const det=await detalhes365('tenis',achada).catch(()=>({plays:[],officials:[],capacity:null,venue:'',injuries:[],tv:[],shots:[],stages:[]}));
+  const news=await noticiasDaPartida('tenis',league,achada,{}).catch(()=>[]);
+  const sets=(achada.home.sets||[]).map((v,i)=>({nome:(i+1)+'º set',home:v,away:(achada.away.sets||[])[i]}));
+  return { match:achada, venue:achada.venue||'', city:'', attendance:null, capacity:null,
+    weather:'', officials:det.officials||[], broadcast:[], venueImage:'',
+    stats:[], players:[], rosters:[], injuries:[], news, leaders:[], shots:[],
+    plays:(det.plays&&det.plays.length)?det.plays:sets.filter(st=>st.home!=null).map((st,i)=>({
+      id:'set-'+i,period:i+1,clock:st.nome,
+      text:`${achada.home.name} ${st.home} × ${st.away} ${achada.away.name}`,
+      type:'Fim do set',scoring:true,
+      homeScore:sets.slice(0,i+1).filter(x=>x.home>x.away).length,
+      awayScore:sets.slice(0,i+1).filter(x=>x.away>x.home).length,
+      teamId:st.home>st.away?String(achada.home.id):String(achada.away.id),
+      player:'',playerId:'',x:null,y:null})).reverse(),
+    sets, situacao:{sets,quadra:achada.court||''}, updatedAt:Date.now() };
+}
+
 async function getMatch(sport,league,id){
+  if(sport==='tenis')return getMatchTenis(league,id);
+  if(!SPORTS[sport]||!SPORTS[sport].espn)return getMatch365(sport,id);
   const s=await espn(sport,league,`summary?event=${encodeURIComponent(id)}`,2500);
   const comp=((s.header||{}).competitions||[])[0]||{};
   const leagueName=((SPORTS[sport]||{}).leagues||[]).find(l=>l[0]===league)?.[1]||league;
@@ -560,7 +832,8 @@ async function getMatch(sport,league,id){
   const elencoDe=async teamId=>{
     try{
       const j=await espn(sport,league,`teams/${teamId}/roster`,30*60*1000);
-      const atletas=(j.athletes||[]).map(a=>({id:String(a.id),name:a.displayName||'',
+      const brutos=(j.athletes||[]).flatMap(a=>a.items?a.items.map(i=>({...i,_grupo:a.position})):a);
+      const atletas=brutos.map(a=>({id:String(a.id),name:a.displayName||'',
         position:posPt(sport,(a.position||{}).abbreviation||''), grupo:grupoPos(sport,(a.position||{}).abbreviation||''), jersey:a.jersey||'', starter:false,
         headshot:(a.headshot||{}).href||fotoFallback(sport,String(a.id)), stats:{}}))
         .filter(a=>a.name)
@@ -590,7 +863,7 @@ async function getMatch(sport,league,id){
     new Promise(r=>setTimeout(()=>r(fallback),ms))]);
   const [news,det365,clima,leagueLogo,venueImage,broadcastBase]=await Promise.all([
     comTeto(noticiasDaPartida(sport,league,base,s),4500,[]),
-    comTeto(detalhes365(sport,base),4500,{officials:[],capacity:null,venue:'',injuries:[],tv:[],shots:[]}),
+    comTeto(detalhes365(sport,base),4500,{officials:[],capacity:null,venue:'',injuries:[],tv:[],shots:[],plays:[],stages:[]}),
     comTeto(climaDaPartida(sport,cidade,pais,base.date),4500,''),
     comTeto(logoLiga(sport,league,base.leagueName),4000,''),
     venueNome?comTeto(fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchvenues.php?v=${encodeURIComponent(venueNome)}`,7*24*3600*1000,3000)
@@ -631,7 +904,11 @@ async function getMatch(sport,league,id){
   const POS_SIGLA={A:'ATA',D:'DEF',M:'MEI',G:'GOL',GK:'GOL',F:'ATA'};
   const CAT_DESTAQUE={totalShots:'Chutes',accuratePasses:'Passes certos',
     defensiveInterventions:'Intervenções defensivas',totalGoals:'Gols',goals:'Gols',
-    goalAssists:'Assistências',assists:'Assistências',saves:'Defesas do goleiro'};
+    goalAssists:'Assistências',assists:'Assistências',saves:'Defesas do goleiro',
+    passingYards:'Jardas de passe',rushingYards:'Jardas corridas',receivingYards:'Jardas recebidas',
+    points:'Pontos',rebounds:'Rebotes',steals:'Roubos de bola',blocks:'Tocos',
+    hits:'Rebatidas',homeRuns:'Home runs',RBIs:'Corridas impulsionadas',strikeouts:'Strikeouts',
+    shots:'Chutes',plusMinus:'Plus/minus',tries:'Tries',tackles:'Tackles'};
   const leaders=(s.leaders||[]).map(t=>({teamId:String((t.team||{}).id||''),
     abbr:(t.team||{}).abbreviation||'',
     list:(t.leaders||[]).flatMap(c=>(c.leaders||[]).slice(0,1).map(l=>({
@@ -641,6 +918,37 @@ async function getMatch(sport,league,id){
       position:POS_SIGLA[((l.athlete||{}).position||{}).abbreviation]
         ||((l.athlete||{}).position||{}).abbreviation||''})))}))
     .filter(t=>t.list.length);
+  /* Lances com cobertura total: ESPN -> 365scores -> MLB oficial.
+     Nunca "sem lances" com jogo rolando se existe lance em algum canto. */
+  let playsFinais=playsOf(s,base,sport);
+  if(playsFinais.length<3&&SPORTS[sport]&&SPORTS[sport].espn&&base.state!=='pre'){
+    const sEn=await comTeto(fetchJson(
+      `https://site.api.espn.com/apis/site/v2/sports/${SPORTS[sport].espn}/${league}/summary?event=${encodeURIComponent(id)}&lang=en&region=us`,
+      4000,4000),4500,null);
+    if(sEn){const pEn=playsOf(sEn,base,sport);
+      if(pEn.length>playsFinais.length)playsFinais=pEn;}
+  }
+  let situacao=sport==='futebol-americano'?situacaoFA(s,base):null;
+  if(playsFinais.length<3&&(det365.plays||[]).length>playsFinais.length)
+    playsFinais=det365.plays;
+  if(sport==='beisebol'&&playsFinais.length<3){
+    const mlb=await comTeto(playsMlb(base),9000,null);
+    if(mlb&&mlb.plays.length){playsFinais=mlb.plays;situacao=mlb.situacao;}
+  }
+  if(!playsFinais.length&&base.state!=='pre'){
+    const comps=comp.competitors||[];
+    const casa=comps.find(c=>c.homeAway==='home')||{},fora=comps.find(c=>c.homeAway==='away')||{};
+    const lsH=casa.linescores||[],lsA=fora.linescores||[];
+    let accH=0,accA=0;
+    playsFinais=lsH.map((l,i)=>{
+      const vH=Number(l.value!=null?l.value:l.displayValue)||0;
+      const vA=Number((lsA[i]||{}).value!=null?(lsA[i]||{}).value:(lsA[i]||{}).displayValue)||0;
+      if(sport==='rugby'){accH=vH;accA=vA;}else{accH+=vH;accA+=vA;}
+      return {id:'periodo-'+i,period:i+1,clock:(i+1)+'º período',
+        text:`${base.home.name} ${accH} × ${accA} ${base.away.name}`,
+        type:'Fim do período',scoring:true,homeScore:accH,awayScore:accA,
+        teamId:'',player:'',playerId:'',x:null,y:null};}).reverse();
+  }
   const weatherEspn=s.weather?[s.weather.condition,
     s.weather.temperature!=null?Math.round(s.weather.temperature)+'°C':null].filter(Boolean).join(' · '):'';
   return { match:base, venue:venueNome||det365.venue||'',
@@ -649,7 +957,8 @@ async function getMatch(sport,league,id){
     capacity:(gi.venue&&gi.venue.capacity)||det365.capacity||null,
     weather:clima||weatherEspn, officials,
     broadcast, venueImage, stats, players, rosters, injuries, news,
-    leaders, shots:det365.shots||[], plays:playsOf(s,base), updatedAt:Date.now() };
+    leaders, shots:det365.shots||[], plays:playsFinais, situacao, sets:det365.stages||[],
+    updatedAt:Date.now() };
 }
 
 
