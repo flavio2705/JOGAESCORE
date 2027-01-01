@@ -63,7 +63,7 @@ function teamOf(c){
   const t=c.team||{};
   return { id:String(t.id||''), name:t.displayName||t.name||'—', short:t.shortDisplayName||t.abbreviation||'',
     abbr:t.abbreviation||'', logo:(t.logos&&t.logos[0]&&t.logos[0].href)||t.logo||'',
-    score:(c.score!==undefined&&c.score!==null&&c.score!=='')?Number(c.score):null,
+    score:(()=>{const v=(c.score&&typeof c.score==='object')?(c.score.value!=null?c.score.value:c.score.displayValue):c.score;return(v!==undefined&&v!==null&&v!=='')?Number(v):null;})(),
     winner:!!c.winner, record:(c.records&&c.records[0]&&c.records[0].summary)||'' };
 }
 function matchOf(ev, sport, league, leagueName, priority){
@@ -204,7 +204,14 @@ async function getTeam(sport,league,id,season){
     espn(sport,league,`news?limit=15`,10*60*1000),
   ]);
   const t=(teamJ.status==='fulfilled'&&teamJ.value.team)||{};
-  const events=(schedJ.status==='fulfilled'&&schedJ.value.events)||[];
+  let events=(schedJ.status==='fulfilled'&&schedJ.value.events)||[];
+  if(!events.length){ // virada de ano: temporada atual pode vir vazia na fonte
+    const ano=new Date().getFullYear();
+    for(const cand of [season?season-1:ano-1,season?season+1:ano,ano-2]){
+      try{const j=await espn(sport,league,`teams/${id}/schedule?season=${cand}`,5*60*1000);
+        if(j.events&&j.events.length){events=j.events;break;}}catch(e){}
+    }
+  }
   const matches=events.map(ev=>matchOf(ev,sport,league,league,0));
   const roster=((rosterJ.status==='fulfilled'&&rosterJ.value.athletes)||[]).map(a=>({
     id:String(a.id),name:a.displayName,position:(a.position||{}).abbreviation||'',jersey:a.jersey||'',

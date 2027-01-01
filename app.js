@@ -79,14 +79,26 @@ $('#btn-sino').addEventListener('click',async()=>{
   renderTopo();toast(avisos?'Avisos de gol ligados 🔔':'Avisos desligados');});
 $('#btn-premium').addEventListener('click',abrirPremium);
 
+const ICO={
+  coroa:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 8.5 7.5 12 12 5.5 16.5 12 21 8.5l-1.6 9.5H4.6L3 8.5Zm1.8 11.5h14.4v1.6H4.8V20Z"/></svg>',
+  grafico:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2" transform="translate(-1 0)"/></svg>',
+  alvo:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg>',
+  jogador:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/></svg>',
+  sino:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 1 1 12 0v5l1.5 3h-15L6 16Z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></svg>',
+  escudo:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 2.5V11c0 4.8-3 8.2-7 10-4-1.8-7-5.2-7-10V5.5L12 3Z"/><path d="m9 11.5 2.2 2.2L15.5 9.5"/></svg>',
+  check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 12.5 5 5 10-11"/></svg>'};
 const BENEFICIOS=`<ul class="premium-lista">
-      <li>📊 <b>Projeções completas</b> — faixa provável, confiança e verde/vermelho ao vivo</li>
-      <li>🎯 <b>Meu objetivo ilimitado</b>, com aviso quando bater</li>
-      <li>👤 <b>Ficha completa do jogador</b> — valor de mercado, contrato e carreira</li>
-      <li>🔔 <b>Avisos inteligentes</b> — escalação, projeção que bateu, fim de jogo</li>
-      <li>🚫 Sem anúncios</li>
+      <li><span class="premium-ico">${ICO.grafico}</span><span><b>Projeções completas</b><small>Faixa provável, confiança e verde/vermelho ao vivo</small></span></li>
+      <li><span class="premium-ico">${ICO.alvo}</span><span><b>Meu objetivo ilimitado</b><small>Acompanha quantos quiser, com aviso quando bater</small></span></li>
+      <li><span class="premium-ico">${ICO.jogador}</span><span><b>Ficha completa do jogador</b><small>Valor de mercado, contrato e carreira</small></span></li>
+      <li><span class="premium-ico">${ICO.sino}</span><span><b>Avisos inteligentes</b><small>Escalação, projeção que bateu e fim de jogo</small></span></li>
+      <li><span class="premium-ico">${ICO.escudo}</span><span><b>Sem anúncios</b><small>Experiência limpa, só o jogo</small></span></li>
     </ul>
-    <p style="color:var(--mut);text-align:center">Placar ao vivo, tabela e escalação básica são grátis pra sempre.</p>`;
+    <p class="premium-gratis">${ICO.check} Placar ao vivo, tabela e escalação básica são grátis pra sempre.</p>`;
+const PREMIUM_TOPO=`<div class="premium-hero">
+    <div class="premium-logo"><span class="logo-selo">J<span class="logo-ponto"></span></span><span class="logo-nome">Jogaê<strong>Score</strong><i>.</i></span></div>
+    <span class="premium-selo">${ICO.coroa} PREMIUM</span>
+  </div>`;
 
 function aplicarConta(conta){
   const eraPremium=premium;
@@ -111,33 +123,33 @@ async function atualizarConta(){
 
 function abrirPremium(){
   const c=contaAtual;
+  const contaLinha=c?`<p class="premium-conta">${esc(c.email)} · <a href="#" id="sair-conta">sair da conta</a></p>`:'';
   let acao='';
   if(!c){
-    acao=`<div class="preco">7 dias grátis</div>
-      <p style="text-align:center;color:var(--mut)">Cria tua conta e ganha <b>1 semana de Premium</b> pra testar, sem cartão.<br>Depois é <b>R$ 5,99/mês</b>, valor único.</p>
+    acao=`<div class="premium-oferta"><span class="premium-oferta-num">7 dias</span><span class="premium-oferta-txt">grátis</span></div>
+      <p class="premium-sub">Cria tua conta e ganha <b>1 semana de Premium</b> pra testar, sem cartão.<br>Depois é só <b class="premium-preco-inline">R$ 5,99/mês</b>, valor único.</p>
       ${BENEFICIOS}
-      <button class="btn-verde" id="ir-cadastro" style="width:100%">Criar conta e ganhar 7 dias</button>
-      <button class="btn-claro" id="ir-entrar" style="width:100%;margin-top:8px">Já tenho conta</button>`;
+      <button class="btn-premium-cta" id="ir-cadastro">Criar conta e ganhar 7 dias</button>
+      <button class="btn-premium-ghost" id="ir-entrar">Já tenho conta</button>`;
   }else if(c.plano==='teste'){
-    acao=`<div class="preco">👑 Teste ativo</div>
-      <p style="text-align:center">Faltam <b>${c.diasRestantes} ${c.diasRestantes===1?'dia':'dias'}</b> da tua semana grátis.</p>
+    acao=`<div class="premium-oferta"><span class="premium-oferta-num">${c.diasRestantes} ${c.diasRestantes===1?'dia':'dias'}</span><span class="premium-oferta-txt">de teste</span></div>
+      <p class="premium-sub">Tua semana grátis tá ativa. Depois é só <b class="premium-preco-inline">R$ 5,99/mês</b>, valor único.</p>
       ${BENEFICIOS}
-      <button class="btn-verde" id="assinar" style="width:100%">Assinar por R$ 5,99/mês</button>
-      <p style="color:var(--mut);text-align:center;font-size:12px">${esc(c.email)} · <a href="#" id="sair-conta" style="color:var(--verde)">sair da conta</a></p>`;
+      <button class="btn-premium-cta" id="assinar">Assinar por R$ 5,99/mês</button>
+      ${contaLinha}`;
   }else if(c.plano==='premium'){
-    acao=`<div class="preco">👑 Premium ativo</div>
-      <p style="text-align:center">Renova em <b>${c.diasRestantes} dias</b> · R$ 5,99/mês</p>
+    acao=`<div class="premium-oferta"><span class="premium-oferta-num">Premium</span><span class="premium-oferta-txt">ativo</span></div>
+      <p class="premium-sub">Renova em <b>${c.diasRestantes} dias</b> · <b class="premium-preco-inline">R$ 5,99/mês</b></p>
       ${BENEFICIOS}
-      <p style="color:var(--mut);text-align:center;font-size:12px">${esc(c.email)} · <a href="#" id="sair-conta" style="color:var(--verde)">sair da conta</a></p>`;
+      ${contaLinha}`;
   }else{
-    acao=`<div class="preco">R$ 5,99<small>/mês</small></div>
-      <p style="text-align:center;color:var(--mut)">${c.testeExpirado?'Tua semana grátis acabou. ':' ' }Valor único, sem pegadinha.</p>
+    acao=`<div class="premium-oferta"><span class="premium-oferta-num">R$ 5,99</span><span class="premium-oferta-txt">/mês</span></div>
+      <p class="premium-sub">${c.testeExpirado?'Tua semana grátis acabou. ':''}Valor único, sem pegadinha. Cancela quando quiser.</p>
       ${BENEFICIOS}
-      <button class="btn-verde" id="assinar" style="width:100%">Assinar Premium</button>
-      <p style="color:var(--mut);text-align:center;font-size:12px">${esc(c.email)} · <a href="#" id="sair-conta" style="color:var(--verde)">sair da conta</a></p>`;
+      <button class="btn-premium-cta" id="assinar">Assinar Premium</button>
+      ${contaLinha}`;
   }
-  abrirModal(`<button class="fechar" data-fechar>✕</button>
-    <h2 style="text-align:center">👑 JogaêScore Premium</h2>${acao}`);
+  abrirModal(`<button class="fechar" data-fechar aria-label="Fechar">✕</button>${PREMIUM_TOPO}${acao}`,'premium-cartao');
   const liga=(id,fn)=>{const el=document.getElementById(id);if(el)el.addEventListener('click',fn);};
   liga('ir-cadastro',()=>abrirConta('cadastro'));
   liga('ir-entrar',()=>abrirConta('entrar'));
@@ -192,7 +204,7 @@ function abrirConta(modo,emailPreenchido,codigoSimulacao){
 }
 
 /* ---------- modal / ficha do jogador ---------- */
-function abrirModal(html){const m=$('#modal');m.innerHTML=`<div class="modal-cartao">${html}</div>`;m.hidden=false;empurrar();}
+function abrirModal(html,classe){const m=$('#modal');m.innerHTML=`<div class="modal-cartao${classe?' '+classe:''}">${html}</div>`;m.hidden=false;empurrar();}
 function fecharModal(doVoltar){$('#modal').hidden=true;$('#modal').innerHTML='';}
 document.addEventListener('click',e=>{if(e.target.closest('[data-fechar]'))history.back();
   if(e.target.id==='modal')history.back();});
@@ -243,7 +255,7 @@ function favKey(m,t){return m.sport+'|'+m.league+'|'+t.id;}
 function ehFav(m,t){return favoritos.some(f=>f.key===favKey(m,t));}
 function linhaTime(m,t,vencedor){
   return `<div class="time-linha ${vencedor===false?'perdedor':''}">
-    ${t.logo?`<img src="${esc(t.logo)}" alt="" loading="lazy">`:''}
+    ${t.logo?`<img src="${esc(t.logo)}" alt="" loading="lazy" onerror="this.outerHTML='<span class=sem-escudo>${esc((t.name||'?').trim()[0]||'?')}</span>'">`:`<span class="sem-escudo">${esc((t.name||'?').trim()[0]||'?')}</span>`}
     <span class="nome">${esc(t.name)}</span>
     <button class="estrela ${ehFav(m,t)?'fav':''}" data-fav='${esc(JSON.stringify({key:favKey(m,t),sport:m.sport,league:m.league,id:t.id,name:t.name,logo:t.logo}))}' aria-label="Favoritar">★</button>
   </div>`;
@@ -253,11 +265,11 @@ function cartaoJogo(m){
   const hv=fim&&m.home.score>m.away.score, av=fim&&m.away.score>m.home.score;
   const quando=vivo?`<span class="vivo">● ${esc(m.clock||m.statusText||'Ao vivo')}</span>`
     :fim?'Encerrado':hora(m.date);
-  return `<button class="jogo" data-jogo='${esc(JSON.stringify({sport:m.sport,league:m.league,id:m.id,leagueName:m.leagueName}))}'>
+  return `<div class="jogo" role="button" tabindex="0" data-jogo='${esc(JSON.stringify({sport:m.sport,league:m.league,id:m.id,leagueName:m.leagueName}))}'>
     <span class="quando">${quando}</span>
     <span>${linhaTime(m,m.home,fim?hv:null)}${linhaTime(m,m.away,fim?av:null)}</span>
     <span class="placar-col"><span class="${fim&&!hv?'perdedor':''}">${m.home.score==null?'':m.home.score}</span>
-    <span class="${fim&&!av?'perdedor':''}">${m.away.score==null?'':m.away.score}</span></span></button>`;
+    <span class="${fim&&!av?'perdedor':''}">${m.away.score==null?'':m.away.score}</span></span></div>`;
 }
 async function telaJogos(){
   const app=$('#app');
@@ -291,9 +303,9 @@ async function atualizarJogos(){
   }catch(e){el.innerHTML='<div class="vazio">Não consegui carregar os jogos. Tentando de novo…</div>';}
 }
 function ligarJogos(raiz){
-  raiz.querySelectorAll('[data-jogo]').forEach(b=>b.onclick=e=>{
+  raiz.querySelectorAll('[data-jogo]').forEach(b=>{b.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();b.click();}};b.onclick=e=>{
     if(e.target.closest('[data-fav]'))return;
-    const j=JSON.parse(b.dataset.jogo);ir('partida',{match:j,matchTab:'resumo'});});
+    const j=JSON.parse(b.dataset.jogo);ir('partida',{match:j,matchTab:'resumo'});};});
   raiz.querySelectorAll('[data-fav]').forEach(b=>b.onclick=e=>{e.stopPropagation();
     const f=JSON.parse(b.dataset.fav);
     if(favoritos.some(x=>x.key===f.key))favoritos=favoritos.filter(x=>x.key!==f.key);else favoritos.push(f);
