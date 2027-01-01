@@ -73,7 +73,47 @@ function teamOf(c){
     score:(()=>{const v=(c.score&&typeof c.score==='object')?(c.score.value!=null?c.score.value:c.score.displayValue):c.score;return(v!==undefined&&v!==null&&v!=='')?Number(v):null;})(),
     winner:!!c.winner, record:(c.records&&c.records[0]&&c.records[0].summary)||'' };
 }
-function matchOf(ev, sport, league, leagueName, priority){
+/* Logo da competição onde o nome dela aparecer (pedido do Flávio):
+   ESPN core (variante dark pro fundo escuro) -> TheSportsDB -> vazio limpo. */
+const logoLigaCache=new Map();
+function logoDosLogos(logos){
+  const lista=logoss=>Array.isArray(logoss)?logoss:[];
+  const l=lista(logos);
+  const dark=l.find(x=>(x.rel||[]).includes('dark'));
+  return (dark&&dark.href)||(l[0]&&l[0].href)||'';
+}
+async function logoLiga(sport,league,leagueName){
+  const chave=sport+'|'+league;
+  if(logoLigaCache.has(chave))return logoLigaCache.get(chave);
+  const trabalho=(async()=>{
+    const S=SPORTS[sport];
+    if(S&&S.espn&&league){
+      try{
+        const j=await fetchJson(`https://sports.core.api.espn.com/v2/sports/${S.espn}/leagues/${encodeURIComponent(league)}?lang=pt&region=br`,7*24*3600*1000,3500);
+        const logo=logoDosLogos(j.logos); if(logo)return logo;
+      }catch(e){}
+    }
+    // TheSportsDB: badge/logo da liga pelo nome
+    const nome=leagueName||league;
+    if(nome){
+      try{
+        const j=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/search_all_leagues.php?l=${encodeURIComponent(nome)}`,7*24*3600*1000,3500);
+        const ligas=j.countrys||j.leagues||[];
+        const alvo=normNome(nome);
+        const achada=ligas.find(l=>normNome(l.strLeague)===alvo)||ligas[0];
+        if(achada&&(achada.strBadge||achada.strLogo))return achada.strBadge||achada.strLogo;
+      }catch(e){}
+    }
+    return '';
+  })();
+  const comTeto=Promise.race([trabalho,new Promise(r=>setTimeout(()=>r(''),4000))]);
+  logoLigaCache.set(chave,comTeto);
+  const logo=await comTeto;
+  logoLigaCache.set(chave,logo);
+  if(!logo)setTimeout(()=>logoLigaCache.delete(chave),3600*1000); // tenta de novo em 1h
+  return logo;
+}
+function matchOf(ev, sport, league, leagueName, priority, leagueLogo){
   const comp=(ev.competitions||[])[0]||{};
   const cs=comp.competitors||[];
   const home=cs.find(c=>c.homeAway==='home')||cs[0]||{};
@@ -83,7 +123,7 @@ function matchOf(ev, sport, league, leagueName, priority){
   const pre=(type.state||'pre')==='pre';
   const homeT=teamOf(home), awayT=teamOf(away);
   if(pre){homeT.score=null;awayT.score=null;} // jogo futuro não mostra 0 x 0
-  return { id:String(ev.id), sport, league, leagueName, priority,
+  return { id:String(ev.id), sport, league, leagueName, leagueLogo:leagueLogo||'', priority,
     date:ev.date, name:ev.name||'', shortName:ev.shortName||'',
     state:type.state||'pre', completed:!!type.completed,
     statusText:type.shortDetail||type.detail||type.description||'',
@@ -97,8 +137,13 @@ function matchOf(ev, sport, league, leagueName, priority){
 async function tsdbMatches(sport, dateStr){
   const name=SPORTS[sport].tsdb;
   const j=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/eventsday.php?d=${dateStr}&s=${encodeURIComponent(name)}`,60000).catch(()=>({events:null}));
-  return (j.events||[]).map((e,i)=>({
+  const eventos=j.events||[];
+  const logos={};
+  await Promise.allSettled([...new Set(eventos.map(e=>e.strLeague).filter(Boolean))].slice(0,12)
+    .map(async l=>{logos[l]=await logoLiga(sport,l,l);}));
+  return eventos.map((e,i)=>({
     id:'tsdb-'+e.idEvent, sport, league:e.strLeague||name, leagueName:e.strLeague||name,
+    leagueLogo:logos[e.strLeague]||'',
     priority:/superliga|mundial|world|champions|liga nacional/i.test(e.strLeague||'')?0:5,
     date:(e.dateEvent||dateStr)+'T'+(e.strTime||'00:00:00')+'Z', name:e.strEvent||'', shortName:'',
     state:/match finished|ft/i.test(e.strStatus||'')?'post':(e.intHomeScore!==null&&e.intHomeScore!==undefined?'in':'pre'),
@@ -114,7 +159,9 @@ async function getMatches(sport, dateStr){
   const ymd=dateStr.replace(/-/g,'');
   const results=await Promise.allSettled(S.leagues.map(async ([league,name],i)=>{
     const j=await espn(sport,league,`scoreboard?dates=${ymd}&limit=100`, 2500);
-    return (j.events||[]).map(ev=>matchOf(ev,sport,league,(j.leagues&&j.leagues[0]&&j.leagues[0].name)||name,i));
+    const ligaEspn=(j.leagues&&j.leagues[0])||{};
+    const logo=logoDosLogos(ligaEspn.logos)||await logoLiga(sport,league,name);
+    return (j.events||[]).map(ev=>matchOf(ev,sport,league,name,i,logo));
   }));
   let matches=[];
   for(const r of results) if(r.status==='fulfilled') matches=matches.concat(r.value);
@@ -266,13 +313,14 @@ function minutoDe(clock){
   const m=String(clock||'').match(/(\d+)\s*'?(?:\+(\d+))?/);
   return m?Number(m[1])+(m[2]?Number(m[2])/100:0):0;
 }
-function playsOf(summary){
+function playsOf(summary,base){
   let raw=summary.plays||summary.scoringPlays||[];
   /* Elenco da partida p/ achar o jogador citado no commentary (minuto a
      minuto vem sem participants — sem isso o lance ficava só com ponto). */
   const elenco=[];
   for(const r of summary.rosters||[])for(const p of r.roster||[]){
-    const a=p.athlete||{};if(a.displayName)elenco.push({name:a.displayName,id:String(a.id||'')});}
+    const a=p.athlete||{};if(a.displayName)elenco.push({name:a.displayName,id:String(a.id||''),
+      teamId:String((r.team||{}).id||'')});}
   for(const t of (summary.boxscore||{}).players||[])for(const g of t.statistics||[])
     for(const a of g.athletes||[]){const at=a.athlete||{};
       if(at.displayName&&!elenco.some(e=>e.name===at.displayName))
@@ -280,7 +328,11 @@ function playsOf(summary){
   elenco.sort((a,b)=>b.name.length-a.name.length); // nome mais longo primeiro
   const jogadorNoTexto=texto=>{
     if(!texto)return null;
-    const direto=elenco.find(e=>texto.includes(e.name));
+    /* o sujeito do lance é o PRIMEIRO nome citado ("Okafor finaliza...
+       passe de Gudmundsson" — o chute é do Okafor) */
+    let direto=null,melhor=Infinity;
+    for(const e of elenco){const i=texto.indexOf(e.name);
+      if(i>=0&&i<melhor){melhor=i;direto=e;}}
     if(direto)return direto;
     // sobrenome único no elenco (ex.: "Falta de Shaughnessy")
     const porSobrenome=elenco.filter(e=>{
@@ -295,6 +347,9 @@ function playsOf(summary){
     if(/cartão amarelo|cartao amarelo/.test(t))return 'Cartão amarelo';
     if(/cartão vermelho|cartao vermelho/.test(t))return 'Cartão vermelho';
     if(/^gol/.test(t))return 'Gol';
+    if(/oportunidade perdida|pra fora|para fora|por cima|ao lado|passa perto|raspando/.test(t))return 'Chute pra fora';
+    if(/defendid|espalma|defesa do goleiro/.test(t))return 'Chute no gol';
+    if(/bloquead/.test(t))return 'Chute bloqueado';
     if(/finaliza|chute| cabeceio/.test(t))return 'Finalização';
     if(/defesa|defende|espalma/.test(t))return 'Defesa';
     if(/impedimento/.test(t))return 'Impedimento';
@@ -326,6 +381,8 @@ function playsOf(summary){
     raw=evs.concat(com.filter(c=>!usados.has(c.id)));
   }
   const seen=new Set(); const out=[];
+  raw=raw.slice().sort((a,b)=>
+    (/sofre uma falta/i.test(a.text||'')?1:0)-(/sofre uma falta/i.test(b.text||'')?1:0));
   for(const p of raw){
     const text=(p.text||p.shortText||'').trim();
     const tipo=(p.type&&p.type.text)||'';
@@ -337,15 +394,29 @@ function playsOf(summary){
     const citado=ath.displayName?null:jogadorNoTexto(text);
     const player=ath.displayName||(citado?citado.name:'');
     const playerId=ath.id?String(ath.id):(citado?citado.id:'');
-    const tipoFinal=tipo||tipoNoTexto(text);
+    let tipoFinal=tipo||tipoNoTexto(text);
+    if(tipoFinal==='Gol!')tipoFinal='Gol';
+    if(tipoFinal==='Finalização'||tipoFinal==='Chute para fora')
+      tipoFinal=tipoNoTexto(text)||'Finalização';
+    /* time do lance: participants, "(Time)" no texto, "Escanteio, Time."
+       ou o time do jogador citado — sem isso faltava o (LEE)/(EVE) */
+    let teamId=p.team?String(p.team.id):'';
+    if(!teamId&&base){
+      for(const t of [base.home,base.away])
+        if(text.includes('('+t.name+')')||new RegExp('^(escanteio|impedimento|falta),?\\s+'+t.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i').test(text))
+          teamId=String(t.id);
+      if(!teamId&&citado&&citado.teamId)teamId=citado.teamId;
+    }
     /* Dedupe forte: mesmo minuto + mesmo tipo + mesmo jogador é o mesmo
        lance (a ESPN duplica "Jogo atrasado" um por time). */
-    const key=clock+'|'+(tipoFinal||text.slice(0,40))+'|'+player;
+    /* falta vem em dobro (quem cometeu + quem sofreu): um lance só */
+    const key=clock+'|'+(tipoFinal||text.slice(0,40))+'|'
+      +(tipoFinal==='Escanteio'?teamId:tipoFinal==='Falta'?'':player);
     if(seen.has(key)) continue; seen.add(key);
     out.push({ id:String(p.id||key), period:(p.period&&p.period.number)||p.period||0,
       clock, text, type:tipoFinal, scoring:!!p.scoringPlay,
       homeScore:p.homeScore!=null?p.homeScore:null, awayScore:p.awayScore!=null?p.awayScore:null,
-      teamId:p.team?String(p.team.id):'', player,
+      teamId, player:tipoFinal==='Escanteio'?'':player,
       playerId,
       x:(p.coordinate&&typeof p.coordinate.x==='number')?p.coordinate.x:null,
       y:(p.coordinate&&typeof p.coordinate.y==='number')?p.coordinate.y:null });
@@ -361,6 +432,106 @@ function playsOf(summary){
     }else if(p.scoring){gh=p.homeScore;ga=p.awayScore;}
   }
   return out.reverse(); // mais recente primeiro
+}
+/* Detalhes que a ESPN não publica e o app de dentro mostra: árbitro,
+   capacidade do estádio e desfalques (365scores PT) + clima no local/hora
+   do jogo (Open-Meteo). Tudo com cache e teto — a partida atualiza a cada
+   segundo e nada disso pode segurar a tela. */
+function mesmoTime365(nome365,nomeEspn){
+  const a=normNome(nome365),b=normNome(nomeEspn);
+  if(!a||!b)return false;
+  if(a===b||a.includes(b)||b.includes(a))return true;
+  const fortes=s=>s.split(' ').filter(w=>w.length>=4&&!['united','city','real','club','atletico'].includes(w));
+  const fa=fortes(a),fb=fortes(b);
+  /* "Wolves" x "Wolverhampton": apelido casa pelo prefixo comum */
+  return fa.some(w=>fb.some(v=>v===w||v.startsWith(w.slice(0,4))&&w.startsWith(v.slice(0,4))));
+}
+async function detalhes365(sport,base){
+  const vazio={officials:[],capacity:null,venue:'',injuries:[],tv:[],shots:[]};
+  if(!SPORT365[sport])return vazio;
+  const dia=String(base.date).slice(0,10).split('-').reverse().join('/');
+  const q='appTypeId=5&langId=31&timezoneName=America/Boa_Vista';
+  const lista=await fetchJson(
+    `https://webws.365scores.com/web/games/?${q}&sports=${SPORT365[sport]}&startDate=${dia}&endDate=${dia}`,
+    10*60*1000,3500).catch(()=>({games:[]}));
+  const g=(lista.games||[]).find(x=>
+    mesmoTime365((x.homeCompetitor||{}).name,base.home.name)
+    &&mesmoTime365((x.awayCompetitor||{}).name,base.away.name));
+  if(!g)return vazio;
+  const d=await fetchJson(`https://webws.365scores.com/web/game/?${q}&gameId=${g.id}`,
+    base.state==='in'?5*60*1000:30*60*1000,3500).catch(()=>({}));
+  const jogo=d.game||{};
+  const membros=new Map((jogo.members||[]).map(m=>[String(m.id),m]));
+  const injuries=[];
+  for(const [lado,time] of [['homeCompetitor',base.home],['awayCompetitor',base.away]]){
+    const comp=jogo[lado]||{};
+    const lista2=((comp.lineups||{}).members||[]).filter(m=>m.status===3)
+      .map(m=>{
+        const atleta=membros.get(String(m.id))||{};
+        const lesao=m.injury||{};
+        return {player:atleta.name||'',position:(m.position||{}).name||'',
+          status:lesao.reason||'Desfalque',detail:lesao.reason||'',
+          retorno:lesao.expectedReturn||''};
+      }).filter(i=>i.player);
+    if(lista2.length)injuries.push({team:time.name,logo:time.logo,list:lista2});
+  }
+  const shots=(((jogo.chartEvents||{}).events)||[]).map(e=>{
+    const casa=e.competitorNum===1;
+    const x=casa?Number(e.side):100-Number(e.side);
+    const y=Number(e.line);
+    if(isNaN(x)||isNaN(y))return null;
+    const atleta=membros.get(String(e.playerId))||{};
+    return {min:parseInt(e.time)||0,team:casa?'home':'away',
+      x:Math.max(3,Math.min(97,x)),y:Math.max(5,Math.min(95,y)),
+      gol:((e.outcome||{}).name||'')==='Gol',player:atleta.name||''};
+  }).filter(Boolean);
+  return {
+    shots,
+    officials:(jogo.officials||[]).map(o=>o.name).filter(Boolean),
+    capacity:(jogo.venue&&jogo.venue.capacity)||null,
+    venue:(jogo.venue&&jogo.venue.name)||'',
+    attendance:jogo.attendance||null,
+    injuries,
+    tv:(jogo.tvNetworks||[]).map(tv=>tv.name||tv.networkName).filter(Boolean)
+      .map(nome=>({nome,rotulo:''})),
+  };
+}
+const CLIMA_PT={0:'Céu limpo',1:'Predominantemente limpo',2:'Parcialmente nublado',3:'Nublado',
+  45:'Neblina',48:'Neblina',51:'Garoa leve',53:'Garoa',55:'Garoa forte',56:'Garoa gelada',57:'Garoa gelada',
+  61:'Chuva leve',63:'Chuva',65:'Chuva forte',66:'Chuva gelada',67:'Chuva gelada',
+  71:'Neve leve',73:'Neve',75:'Neve forte',77:'Neve',80:'Pancadas de chuva',81:'Pancadas de chuva',
+  82:'Pancadas fortes',85:'Pancadas de neve',86:'Pancadas de neve',95:'Trovoada',96:'Trovoada com granizo',99:'Trovoada com granizo'};
+async function climaDaPartida(sport,cidade,pais,dataISO){
+  if(!['futebol','rugby','beisebol','tenis','futebol-americano'].includes(sport))return '';
+  if(!cidade||!dataISO)return '';
+  const quando=new Date(dataISO);
+  const dias=(quando-Date.now())/864e5;
+  if(isNaN(quando.getTime())||dias>15||dias<-3)return '';
+  const geo=await fetchJson(
+    `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cidade)}&count=5&language=pt`,
+    30*24*3600*1000,3500).catch(()=>({}));
+  const lugar=(geo.results||[]).find(r=>!pais||normNome(r.country)===normNome(pais)
+    ||normNome(r.admin1||'')===normNome(pais))||(geo.results||[])[0];
+  if(!lugar)return '';
+  const dia=String(dataISO).slice(0,10);
+  const prev=await fetchJson(
+    `https://api.open-meteo.com/v1/forecast?latitude=${lugar.latitude}&longitude=${lugar.longitude}`+
+    `&hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m&timezone=UTC`+
+    `&start_date=${dia}&end_date=${dia}`,3600*1000,3500).catch(()=>({}));
+  const h=prev.hourly||{};const horas=h.time||[];
+  if(!horas.length)return '';
+  let idx=0,menor=Infinity;
+  horas.forEach((t,i)=>{const dif=Math.abs(new Date(t+'Z').getTime()-quando.getTime());
+    if(dif<menor){menor=dif;idx=i;}});
+  const temp=h.temperature_2m&&h.temperature_2m[idx];
+  if(temp==null)return '';
+  const partes=[CLIMA_PT[h.weather_code&&h.weather_code[idx]]||'',
+    Math.round(temp)+'°C'];
+  const chuva=h.precipitation_probability&&h.precipitation_probability[idx];
+  if(chuva!=null)partes.push('chuva '+Math.round(chuva)+'%');
+  const vento=h.wind_speed_10m&&h.wind_speed_10m[idx];
+  if(vento!=null)partes.push('vento '+Math.round(vento)+' km/h');
+  return partes.filter(Boolean).join(' · ');
 }
 async function getMatch(sport,league,id){
   const s=await espn(sport,league,`summary?event=${encodeURIComponent(id)}`,2500);
@@ -404,23 +575,67 @@ async function getMatch(sport,league,id){
     rosters=completos;
   }
   for(const r of rosters)for(const p of r.roster)if(!p.headshot)p.headshot=fotoFallback(sport,p.id);
-  const injuries=(s.injuries||[]).map(t=>({team:(t.team||{}).displayName||'',
+  const injuriesEspn=(s.injuries||[]).map(t=>({team:(t.team||{}).displayName||'',
     list:(t.injuries||[]).map(i=>({player:(i.athlete||{}).displayName||'',status:i.status||'',
-      detail:((i.details||{}).type)||i.shortComment||''}))}));
-  const news=await noticiasDaPartida(sport,league,base,s).catch(()=>[]);
-  const officials=(gi.officials||[]).map(o=>o.displayName||o.fullName).filter(Boolean);
-  const broadcast=await transmissaoDaPartida(sport,league,id,base,s).catch(()=>base.broadcast);
+      detail:((i.details||{}).type)||i.shortComment||'',retorno:''}))}))
+    .filter(t=>t.list.length);
   const venueNome=(gi.venue&&gi.venue.fullName)||base.venue||'';
-  const venueImage=venueNome?await Promise.race([
-    fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchvenues.php?v=${encodeURIComponent(venueNome)}`,7*24*3600*1000,3000)
-      .then(j=>{const v=(j.venues||[])[0];return (v&&(v.strThumb||v.strFanart1))||'';}).catch(()=>''),
-    new Promise(r=>setTimeout(()=>r(''),2500))]):'';
-  return { match:base, venue:(gi.venue&&gi.venue.fullName)||base.venue,
-    city:(gi.venue&&gi.venue.address&&[gi.venue.address.city,gi.venue.address.country].filter(Boolean).join(', '))||'',
-    attendance:gi.attendance||null, capacity:(gi.venue&&gi.venue.capacity)||null,
-    weather:(s.weather?[s.weather.condition,s.weather.temperature!=null?s.weather.temperature+'°':null].filter(Boolean).join(' · '):''), officials,
+  const cidade=(gi.venue&&gi.venue.address&&gi.venue.address.city)||'';
+  const pais=(gi.venue&&gi.venue.address&&gi.venue.address.country)||'';
+  /* Enriquecimento em PARALELO com teto: 365scores (árbitro/capacidade/
+     desfalques), transmissão BR+fora, clima, logo da liga, foto do estádio
+     e notícias. O que estourar o teto entra no próximo ciclo de 1s pelo
+     cache — a tela nunca espera por isso. */
+  const comTeto=(p,ms,fallback)=>Promise.race([p.catch(()=>fallback),
+    new Promise(r=>setTimeout(()=>r(fallback),ms))]);
+  const [news,det365,clima,leagueLogo,venueImage,broadcastBase]=await Promise.all([
+    comTeto(noticiasDaPartida(sport,league,base,s),4500,[]),
+    comTeto(detalhes365(sport,base),4500,{officials:[],capacity:null,venue:'',injuries:[],tv:[],shots:[]}),
+    comTeto(climaDaPartida(sport,cidade,pais,base.date),4500,''),
+    comTeto(logoLiga(sport,league,base.leagueName),4000,''),
+    venueNome?comTeto(fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchvenues.php?v=${encodeURIComponent(venueNome)}`,7*24*3600*1000,3000)
+      .then(j=>{const v=(j.venues||[])[0];return (v&&(v.strThumb||v.strFanart1))||'';}),2500,''):'',
+    comTeto(transmissaoDaPartida(sport,league,id,base,s,[]),5000,[]),
+  ]);
+  base.leagueLogo=leagueLogo||base.leagueLogo||'';
+  const broadcast=broadcastBase.slice();
+  for(const t of det365.tv||[])
+    if(t&&t.nome&&!broadcast.some(c=>c.nome===t.nome))broadcast.push(t);
+  const officials=[...new Set([...(gi.officials||[]).map(o=>o.displayName||o.fullName).filter(Boolean),
+    ...(det365.officials||[])])];
+  /* Desfalques: ESPN + 365scores juntos, sem duplicar jogador */
+  const injuries=[];
+  for(const fonte of [injuriesEspn,det365.injuries||[]])
+    for(const t of fonte){
+      let grupo=injuries.find(x=>normNome(x.team)===normNome(t.team));
+      if(!grupo){grupo={team:t.team,logo:t.logo||'',list:[]};injuries.push(grupo);}
+      if(!grupo.logo&&t.logo)grupo.logo=t.logo;
+      for(const i of t.list)
+        if(i.player&&!grupo.list.some(x=>normNome(x.player)===normNome(i.player)))
+          grupo.list.push(i);
+    }
+  const POS_SIGLA={A:'ATA',D:'DEF',M:'MEI',G:'GOL',GK:'GOL',F:'ATA'};
+  const CAT_DESTAQUE={totalShots:'Chutes',accuratePasses:'Passes certos',
+    defensiveInterventions:'Intervenções defensivas',totalGoals:'Gols',goals:'Gols',
+    goalAssists:'Assistências',assists:'Assistências',saves:'Defesas do goleiro'};
+  const leaders=(s.leaders||[]).map(t=>({teamId:String((t.team||{}).id||''),
+    abbr:(t.team||{}).abbreviation||'',
+    list:(t.leaders||[]).flatMap(c=>(c.leaders||[]).slice(0,1).map(l=>({
+      cat:CAT_DESTAQUE[c.name]||c.displayName||c.name,value:l.displayValue,
+      player:(l.athlete||{}).displayName||'',id:String((l.athlete||{}).id||''),
+      jersey:(l.athlete||{}).jersey||'',
+      position:POS_SIGLA[((l.athlete||{}).position||{}).abbreviation]
+        ||((l.athlete||{}).position||{}).abbreviation||''})))}))
+    .filter(t=>t.list.length);
+  const weatherEspn=s.weather?[s.weather.condition,
+    s.weather.temperature!=null?Math.round(s.weather.temperature)+'°C':null].filter(Boolean).join(' · '):'';
+  return { match:base, venue:venueNome||det365.venue||'',
+    city:[cidade,pais].filter(Boolean).join(', '),
+    attendance:gi.attendance||det365.attendance||null,
+    capacity:(gi.venue&&gi.venue.capacity)||det365.capacity||null,
+    weather:clima||weatherEspn, officials,
     broadcast, venueImage, stats, players, rosters, injuries, news,
-    plays:playsOf(s), updatedAt:Date.now() };
+    leaders, shots:det365.shots||[], plays:playsOf(s,base), updatedAt:Date.now() };
 }
 
 
@@ -534,38 +749,105 @@ async function noticiasDaPartida(sport,league,base,summary){
     .slice(0,10);
   return cacheSet(key,out,10*60*1000);
 }
-/* Transmissão: ESPN PT + ESPN EN (canal com região) + 365scores (TV do jogo)
-   antes de cair na busca web. Nunca inventa canal. */
-async function transmissaoDaPartida(sport,league,id,base,summary){
-  const canais=[];
-  const add=(nome,regiao)=>{if(nome&&!canais.some(c=>c.nome===nome))canais.push({nome,regiao:regiao||''});};
-  for(const b of summary.broadcasts||[])
-    add((b.media||{}).shortName||(b.media||{}).name,b.region);
-  for(const b of ((summary.header||{}).competitions||[])[0]?.broadcasts||[])
-    add((b.media||{}).shortName,(b.media||{}).region||b.region);
-  if(base.broadcast)for(const n of base.broadcast.split('·'))add(n.trim(),'');
-  if(!canais.length&&SPORTS[sport]&&SPORTS[sport].espn){
+/* Transmissão igual ao app de dentro: canais do Brasil primeiro com selo
+   TV/Streaming (ESPN PT + busca web pública confirmando o confronto),
+   depois os de fora com região (ESPN EN). Nunca inventa canal: na busca,
+   o trecho precisa citar os DOIS times. */
+const CANAIS_BR={'ESPN':'TV','Disney+':'Streaming','SporTV':'TV','Premiere':'TV',
+  'Globo':'TV','Record':'TV','SBT':'TV','Band':'TV','CazéTV':'Streaming','TNT':'TV',
+  'HBO Max':'Streaming','Max':'Streaming','Prime Video':'Streaming','Paramount+':'Streaming',
+  'YouTube':'Streaming','Combate':'TV','Nosso Futebol':'TV','Zapping':'Streaming',
+  'Apple TV':'Streaming','NBA League Pass':'Streaming','NFL+':'Streaming','DAZN':'Streaming'};
+async function canaisBrasilWeb(base){
+  const key='tvbr:'+normNome(base.home.name)+'|'+normNome(base.away.name)+'|'+String(base.date).slice(0,10);
+  const hit=cacheGet(key); if(hit)return hit;
+  const consultas=[
+    `${base.home.name} x ${base.away.name} onde assistir transmissão`,
+    `${base.home.name} x ${base.away.name} onde assistir ao vivo TV streaming Brasil`];
+  const achados=new Map(); // nome -> nº de trechos confirmando
+  const tokenForte=nome=>normNome(nome).split(' ')
+    .filter(w=>w.length>=4&&!['united','city','real','club','atletico'].includes(w))[0]
+    ||normNome(nome).split(' ')[0];
+  const th=tokenForte(base.home.name),ta=tokenForte(base.away.name);
+  const analisar=htmlBruto=>{
+    const texto=String(htmlBruto).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ')
+      .replace(/Disney\s*\+/gi,'Disney+').replace(/Paramount\s*\+/gi,'Paramount+');
+    if(/bet365|betano|betway|betfair/i.test(texto)&&texto.length<2000)return;
+    const nt=normNome(texto);
+    if(!nt.includes(th)||!nt.includes(ta))return; // precisa citar os dois times
+    for(const c of Object.keys(CANAIS_BR)){
+      const canal=c.replace(/[+]/g,'\\+');
+      /* canal só conta em contexto de transmissão (nome de portal no
+         título, tipo "SBT News", não é canal do jogo) */
+      const contexto=new RegExp('(transmiss|ao vivo|canal|streaming|tv fechada|televis|onde assistir)[^.]{0,90}(?<![\\w])'+canal+'(?![\\w])'
+        +'|(?<![\\w])'+canal+'(?![\\w])[^.]{0,50}(tv|streaming|transmiss|ao vivo)','i');
+      /* menção marcada p/ outro país ("DAZN (PT)") não é canal do Brasil */
+      const outroPais=new RegExp('(?<![\\w])'+canal+'\\s*\\((pt|portugal|es|eua|us)\\)','i');
+      const portal=new RegExp('(?<![\\w])'+canal+'\\s+(news|not[ií]cias|esporte)\\b','i');
+      if(contexto.test(texto)&&!outroPais.test(texto)&&!portal.test(texto))
+        achados.set(c,(achados.get(c)||0)+1);
+    }
+  };
+  for(const consulta of consultas){
     try{
-      const en=await fetchJson(`https://site.api.espn.com/apis/site/v2/sports/${SPORTS[sport].espn}/${league}/summary?event=${encodeURIComponent(id)}&lang=en&region=us`,10*60*1000);
-      for(const b of en.broadcasts||[])add((b.media||{}).shortName||(b.media||{}).name,b.region);
-      for(const b of ((en.header||{}).competitions||[])[0]?.broadcasts||[])
-        add((b.media||{}).shortName,b.region);
+      const html=await fetchText(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(consulta)}`,0,6000);
+      for(const bloco of html.split(/result__body/).slice(1,14))analisar(bloco);
+      if(achados.size>=2)break;
     }catch(e){}
   }
-  if(!canais.length&&sport==='futebol'){
-    try{ // 365scores: redes de TV do jogo, quando publica
-      const dia=String(base.date).slice(0,10).split('-').reverse().join('/');
-      const j=await fetchJson(`https://webws.365scores.com/web/games/?appTypeId=5&langId=31&timezoneName=America/Boa_Vista&sports=1&startDate=${dia}&endDate=${dia}`,30*60*1000);
-      const g=(j.games||[]).find(x=>normTxt((x.homeCompetitor||{}).name||'').includes(frasesDoTime(base.home.name)[0]||'###')
-        &&normTxt((x.awayCompetitor||{}).name||'').includes(frasesDoTime(base.away.name)[0]||'###'));
-      if(g&&g.hasTVNetworks){
-        const d=await fetchJson(`https://webws.365scores.com/web/game/?appTypeId=5&langId=31&timezoneName=America/Boa_Vista&gameId=${g.id}`,30*60*1000);
-        for(const tv of (d.game||{}).tvNetworks||[])add(tv.name||tv.networkName,'365scores');
+  /* DuckDuckGo limita o IP de vez em quando: reserva no Bing, abrindo as
+     páginas dos resultados (onde assistir) e lendo o canal nelas. */
+  if(!achados.size){
+    try{
+      const html=await fetchText(
+        `https://www.bing.com/search?q=${encodeURIComponent(consultas[0])}&setlang=pt-BR`,0,6000);
+      for(const bloco of html.split(/b_algo/).slice(1,11))analisar(bloco);
+      if(!achados.size){
+        const urls=[...new Set([...html.matchAll(/href="(https?:\/\/[^"]+)"/g)].map(m=>m[1]))]
+          .filter(u=>!/bing\.com|microsoft\.com|msn\.com/.test(u)).slice(0,3);
+        const paginas=await Promise.all(urls.map(u=>fetchText(u,0,4000).catch(()=>'')));
+        for(const p of paginas)if(p)analisar(p);
       }
     }catch(e){}
   }
-  const rotuloRegiao=r=>({br:'Brasil',us:'EUA',uk:'Reino Unido',gb:'Reino Unido'})[String(r).toLowerCase()]||r;
-  return canais.map(c=>c.regiao&&c.regiao!=='br'?`${c.nome} (${rotuloRegiao(c.regiao)})`:c.nome).join(' · ');
+  // canal solto num trecho só pode ser ruído; com 2+ canais, exige repetição
+  // ou mantém os dois mais citados (ex.: ESPN + Disney+ da Premier League)
+  let nomes=[...achados.entries()].sort((a,b)=>b[1]-a[1]);
+  if(nomes.length>4)nomes=nomes.filter(([,n])=>n>=2).slice(0,4);
+  const canais=nomes.map(([nome])=>({nome,rotulo:CANAIS_BR[nome]+' (Brasil)'}));
+  return cacheSet(key,canais,canais.length?6*3600*1000:10*60*1000);
+}
+async function transmissaoDaPartida(sport,league,id,base,summary,tv365){
+  const canais=[];
+  const add=(nome,rotulo)=>{if(nome&&!canais.some(c=>c.nome===nome))canais.push({nome,rotulo:rotulo||''});};
+  const rotuloDe=(b,regiaoPadrao)=>{
+    const regiao=String(b.region||(b.media||{}).region||regiaoPadrao||'').toLowerCase();
+    const tipo=/stream/i.test(((b.type||{}).shortName||'')+' '+((b.type||{}).longName||''))?'Streaming':'TV';
+    const pais={br:'Brasil',us:'EUA',uk:'Reino Unido',gb:'Reino Unido'}[regiao];
+    return pais?tipo+' ('+pais+')':'';
+  };
+  // 1) Brasil: ESPN PT (region=br) + busca web confirmando o confronto
+  for(const b of summary.broadcasts||[])
+    add((b.media||{}).shortName||(b.media||{}).name,rotuloDe(b,'br'));
+  for(const b of ((summary.header||{}).competitions||[])[0]?.broadcasts||[])
+    add((b.media||{}).shortName,rotuloDe(b,'br'));
+  const brWeb=await Promise.race([canaisBrasilWeb(base).catch(()=>[]),
+    new Promise(r=>setTimeout(()=>r([]),4500))]);
+  for(const c of brWeb)add(c.nome,c.rotulo);
+  // 2) fora do Brasil: ESPN EN com região + TV do 365scores
+  if(SPORTS[sport]&&SPORTS[sport].espn){
+    try{
+      const en=await fetchJson(`https://site.api.espn.com/apis/site/v2/sports/${SPORTS[sport].espn}/${league}/summary?event=${encodeURIComponent(id)}&lang=en&region=us`,10*60*1000,4000);
+      for(const b of en.broadcasts||[])add((b.media||{}).shortName||(b.media||{}).name,rotuloDe(b,'us'));
+      for(const b of ((en.header||{}).competitions||[])[0]?.broadcasts||[])
+        add((b.media||{}).shortName,rotuloDe(b,'us'));
+    }catch(e){}
+  }
+  for(const t of tv365||[])add(typeof t==='string'?t:t.nome,(t&&t.rotulo)||'');
+  if(base.broadcast)for(const n of base.broadcast.split('·'))add(n.trim(),'');
+  /* Brasil primeiro, igual ao interno */
+  canais.sort((a,b)=>(/Brasil/.test(b.rotulo)?1:0)-(/Brasil/.test(a.rotulo)?1:0));
+  return canais.slice(0,8);
 }
 
 /* Forma recente p/ projeções — NUNCA vazia por falta de dado numa fonte só.
@@ -695,7 +977,9 @@ async function getStandings(sport,league){
     }
     (node.children||[]).forEach(c=>walk(c,c.name));
   };
-  walk(j,j.name); return { groups, leagueName:j.name||league };
+  walk(j,j.name);
+  const leagueName=((SPORTS[sport]||{}).leagues||[]).find(l=>l[0]===league)?.[1]||j.name||league;
+  return { groups, leagueName, leagueLogo:await logoLiga(sport,league,leagueName) };
 }
 async function getTeam(sport,league,id,season){
   const [teamJ,schedJ,rosterJ,newsJ]=await Promise.allSettled([
@@ -713,7 +997,9 @@ async function getTeam(sport,league,id,season){
         if(j.events&&j.events.length){events=j.events;break;}}catch(e){}
     }
   }
-  const matches=events.map(ev=>matchOf(ev,sport,league,league,0));
+  const nomeLiga=((SPORTS[sport]||{}).leagues||[]).find(l=>l[0]===league)?.[1]||league;
+  const logoDaLiga=await logoLiga(sport,league,nomeLiga);
+  const matches=events.map(ev=>matchOf(ev,sport,league,nomeLiga,0,logoDaLiga));
   const roster=((rosterJ.status==='fulfilled'&&rosterJ.value.athletes)||[]).map(a=>({
     id:String(a.id),name:a.displayName,position:posPt(sport,(a.position||{}).abbreviation||''),grupo:grupoPos(sport,(a.position||{}).abbreviation||''),jersey:a.jersey||'',
     age:a.age||null,height:a.displayHeight||'',weight:a.displayWeight||'',
@@ -969,7 +1255,12 @@ async function handler(req,res){
   const url=new URL(req.url,'http://x'); const p=url.pathname; const q=url.searchParams;
   try{
     if(p==='/api/health') return send(res,200,JSON.stringify({ok:true,app:'JogaêScore',banco:conta.temBanco(),time:Date.now()}));
-    if(p==='/api/sports') return send(res,200,JSON.stringify({sports:Object.entries(SPORTS).map(([id,s])=>({id,label:s.label,leagues:s.leagues.map(([lid,name])=>({id:lid,name}))}))}));
+    if(p==='/api/sports'){
+      const sports=await Promise.all(Object.entries(SPORTS).map(async ([id,s])=>({id,label:s.label,
+        leagues:await Promise.all(s.leagues.map(async ([lid,name])=>({id:lid,name,
+          logo:await Promise.race([logoLiga(id,lid,name),new Promise(r=>setTimeout(()=>r(''),2500))])})))})));
+      return send(res,200,JSON.stringify({sports}));
+    }
     if(p==='/api/matches') return send(res,200,JSON.stringify(await getMatches(q.get('sport')||'futebol', q.get('date')||new Date().toISOString().slice(0,10))));
     if(p==='/api/match') return send(res,200,JSON.stringify(await getMatch(q.get('sport'),q.get('league'),q.get('id'))));
     if(p==='/api/team-stats') return send(res,200,JSON.stringify(await teamSeasonStats(q.get('sport'),q.get('league'),q.get('team'))));
