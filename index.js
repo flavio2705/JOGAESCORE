@@ -372,11 +372,16 @@ async function getMatch(sport,league,id){
   const news=await noticiasDaPartida(sport,league,base,s).catch(()=>[]);
   const officials=(gi.officials||[]).map(o=>o.displayName||o.fullName).filter(Boolean);
   const broadcast=await transmissaoDaPartida(sport,league,id,base,s).catch(()=>base.broadcast);
+  const venueNome=(gi.venue&&gi.venue.fullName)||base.venue||'';
+  const venueImage=venueNome?await Promise.race([
+    fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchvenues.php?v=${encodeURIComponent(venueNome)}`,7*24*3600*1000,3000)
+      .then(j=>{const v=(j.venues||[])[0];return (v&&(v.strThumb||v.strFanart1))||'';}).catch(()=>''),
+    new Promise(r=>setTimeout(()=>r(''),2500))]):'';
   return { match:base, venue:(gi.venue&&gi.venue.fullName)||base.venue,
     city:(gi.venue&&gi.venue.address&&[gi.venue.address.city,gi.venue.address.country].filter(Boolean).join(', '))||'',
     attendance:gi.attendance||null, capacity:(gi.venue&&gi.venue.capacity)||null,
     weather:(s.weather?[s.weather.condition,s.weather.temperature!=null?s.weather.temperature+'°':null].filter(Boolean).join(' · '):''), officials,
-    broadcast, stats, players, rosters, injuries, news,
+    broadcast, venueImage, stats, players, rosters, injuries, news,
     plays:playsOf(s), updatedAt:Date.now() };
 }
 
@@ -797,7 +802,10 @@ async function resolverFoto(nome,id,sport){
     const urls=[];
     const alvo=normNome(nome);
     if(buscas[0].status==='fulfilled')
-      for(const p of (buscas[0].value.player||[]).filter(p=>normNome(p.strPlayer)===alvo)){
+      for(const p of (buscas[0].value.player||[]).filter(p=>normNome(p.strPlayer)===alvo
+        &&(!id||!p.idESPN||String(p.idESPN)===String(id))
+        &&(sport!=='futebol'||/soccer/i.test(p.strSport||''))
+        &&(sport!=='basquete'||/basketball/i.test(p.strSport||'')))){
         if(p.strCutout)urls.push(p.strCutout);if(p.strThumb)urls.push(p.strThumb);}
     for(const b of buscas.slice(1))
       if(b.status==='fulfilled'&&b.value.thumbnail&&normNome(b.value.title||'')===alvo)

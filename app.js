@@ -56,11 +56,14 @@ window.addEventListener('popstate',()=>{
 function ir(view,extra){Object.assign(S,extra||{});S.view=view;empurrar();render();window.scrollTo(0,0);}
 
 /* ---------- blocos com setinha ---------- */
-function bloco(id,titulo,conteudo){
-  const rec=!!recolhidos[id];
-  return `<section class="bloco"><div class="bloco-cab"><span>${esc(titulo)}</span>
-    <button class="setinha" data-recolher="${esc(id)}" aria-label="Minimizar">${rec?'⌄':'⌃'}</button></div>
-    ${rec?'':`<div class="cartao">${conteudo}</div>`}</section>`;
+function bloco(id,titulo,conteudo,opts){
+  const rec=!!recolhidos[id];const dentro=opts&&opts.dentro;
+  const setinha=`<button class="setinha ${titulo?'':'setinha-abs'}" data-recolher="${esc(id)}" aria-label="Minimizar">${rec?'⌄':'⌃'}</button>`;
+  if(dentro)return `<section class="bloco"><div class="cartao cartao-dentro ${(opts&&opts.classe)||''}">
+    <div class="bloco-cab dentro"><span>${esc(titulo)}</span>${(opts&&opts.extra)||''}${setinha}</div>
+    ${rec?'':conteudo}</div></section>`;
+  return `<section class="bloco">${titulo?`<div class="bloco-cab"><span>${esc(titulo)}</span>${setinha}</div>`:setinha}
+    ${rec?'':`<div class="cartao ${(opts&&opts.classe)||''}">${conteudo}</div>`}</section>`;
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-recolher]');if(!b)return;
@@ -456,44 +459,53 @@ async function telaPartida(){
 }
 function desenharPartida(){
   const d=partidaAtual,m=d.match;const vivo=m.state==='in',fim=m.state==='post';
-  // Estrutura IDÊNTICA ao app de dentro: placar, Informações e Meu objetivo
-  // fixos acima das abas; 5 abas (Ao vivo/Análise/Escalações/Confronto/Notícias).
   if(!['aovivo','analise','escalacao','confronto','noticias'].includes(S.matchTab))S.matchTab='aovivo';
   const tabs=[['aovivo','Ao vivo'],['analise','Análise'],['escalacao','Escalações'],['confronto','Confronto'],['noticias','Notícias']];
-  const abaAntiga=$('#abas-partida');
-  const scrollAbas=abaAntiga?abaAntiga.scrollLeft:0; // redesenho ao vivo não embaralha a barra
   const y=window.scrollY;
+  const ehFav=t=>favoritos.some(f=>String(f.id)===String(t.id)&&f.sport===m.sport);
+  const lado=(t)=>`<div class="placar-lado">
+      <button class="placar-escudo" data-clube='${esc(JSON.stringify({sport:m.sport,league:m.league,id:t.id,name:t.name}))}'>
+      ${t.logo?`<img src="${esc(t.logo)}" alt="" onerror="this.outerHTML='<span class=sem-escudo-grande>${esc((t.name||'?')[0])}</span>'">`:`<span class="sem-escudo-grande">${esc((t.name||'?')[0])}</span>`}</button>
+      <div class="placar-nome">${esc(t.name)}</div>
+      <button class="ver-clube" data-clube='${esc(JSON.stringify({sport:m.sport,league:m.league,id:t.id,name:t.name}))}'>ver clube ›</button>
+      <button class="estrela-placar ${ehFav(t)?'fav':''}" data-fav='${esc(JSON.stringify({sport:m.sport,league:m.league,id:t.id,name:t.name,logo:t.logo}))}' aria-label="Favoritar">${ehFav(t)?'★':'☆'}</button>
+    </div>`;
+  const centro=m.home.score==null
+    ?`<div class="placar-centro"><div class="placar-hora">${hora(m.date)}</div>
+      <div class="placar-data">${new Date(m.date).toLocaleDateString('pt-BR',{timeZone:'America/Boa_Vista',weekday:'short',day:'2-digit',month:'short'})}</div></div>`
+    :`<div class="placar-centro"><div class="placar-grande">${m.home.score}<span class="placar-x">×</span>${m.away.score}</div>
+      <div class="status-jogo">${vivo?`<span class="vivo"><i class="ponto-vivo"></i>${esc(m.clock||'AO VIVO')}</span>`:fim?'Encerrado':hora(m.date)}</div></div>`;
   $('#app').innerHTML=`
-    <button class="voltar" onclick="history.back()">‹ Voltar</button>
-    ${bloco('placar','Partida',`<div class="placar-topo">
+    <div class="partida-topo-botoes">
+      <button class="voltar" onclick="history.back()">‹ Voltar</button>
+      <button class="avisar-btn ${avisos?'ligado':''}" id="btn-avisar-jogo">🔔 Avisar neste jogo</button>
+    </div>
+    ${bloco('placar','',`<div class="placar-topo">
       <div class="liga">${esc(m.leagueName||m.league)}</div>
-      <div class="placar-times">
-        <div class="lado"><button data-clube='${esc(JSON.stringify({sport:m.sport,league:m.league,id:m.home.id,name:m.home.name}))}'>
-          ${m.home.logo?`<img src="${esc(m.home.logo)}" alt="" onerror="this.outerHTML='<span class=sem-escudo-grande>${esc((m.home.name||'?')[0])}</span>'">`:`<span class="sem-escudo-grande">${esc((m.home.name||'?')[0])}</span>`}<div class="nome">${esc(m.home.name)}</div></button></div>
-        <div><div class="placar-grande">${m.home.score==null?'–':m.home.score} × ${m.away.score==null?'–':m.away.score}</div>
-        <div class="status-jogo">${vivo?`<span class="vivo">● AO VIVO ${esc(m.clock)}</span>`:fim?'Encerrado':hora(m.date)}</div></div>
-        <div class="lado"><button data-clube='${esc(JSON.stringify({sport:m.sport,league:m.league,id:m.away.id,name:m.away.name}))}'>
-          ${m.away.logo?`<img src="${esc(m.away.logo)}" alt="" onerror="this.outerHTML='<span class=sem-escudo-grande>${esc((m.away.name||'?')[0])}</span>'">`:`<span class="sem-escudo-grande">${esc((m.away.name||'?')[0])}</span>`}<div class="nome">${esc(m.away.name)}</div></button></div>
-      </div></div>`)}
+      <div class="placar-times">${lado(m.home)}${centro}${lado(m.away)}</div></div>`,{classe:'cartao-placar sem-titulo'})}
     ${htmlInfoJogo(d)}
     <div id="objetivo-fixo"></div>
     <div class="mini-aba abas-partida" id="abas-partida" role="tablist">${tabs.map(([v,l])=>`<button data-mtab="${v}" role="tab" aria-selected="${S.matchTab===v}" class="${S.matchTab===v?'ativo':''}">${l}</button>`).join('')}</div>
     <div id="partida-conteudo"></div>`;
   ligarClubes($('#app'));
-  const barra=$('#abas-partida');barra.scrollLeft=scrollAbas;
-  const ativa=barra.querySelector('.ativo');
-  if(ativa)ativa.scrollIntoView({block:'nearest',inline:'center',behavior:'instant'});
+  document.querySelectorAll('[data-fav]').forEach(b=>b.onclick=()=>{
+    const f=JSON.parse(b.dataset.fav);
+    const i=favoritos.findIndex(x=>String(x.id)===String(f.id)&&x.sport===f.sport);
+    if(i>=0)favoritos.splice(i,1);else favoritos.push(f);
+    store.set('favoritos',favoritos);desenharPartida();});
+  const av=$('#btn-avisar-jogo');if(av)av.onclick=async()=>{
+    avisos=!avisos;store.set('avisos',avisos);
+    if(avisos&&'Notification'in window&&Notification.permission==='default')await Notification.requestPermission();
+    renderTopo();desenharPartida();
+    toast(avisos?'Avisos de gol ligados 🔔':'Avisos desligados');};
   document.querySelectorAll('[data-mtab]').forEach(b=>b.onclick=()=>{S.matchTab=b.dataset.mtab;salvar();desenharPartida();});
   const unidade=m.sport==='futebol'?'gols':'pontos';
   $('#objetivo-fixo').innerHTML=htmlObjetivos(d,unidade);ligarObjetivos(d);
   const c=$('#partida-conteudo');
-  if(S.matchTab==='aovivo')c.innerHTML=htmlAoVivo(d)+bloco('destaques','Destaques da partida',htmlDestaques(d))+htmlStats(d);
+  if(S.matchTab==='aovivo')c.innerHTML=htmlAoVivo(d)+bloco('destaques','Destaques da partida',htmlDestaques(d),{classe:'cartao-lista'})+htmlStats(d);
   else if(S.matchTab==='escalacao')c.innerHTML=htmlEscalacao(d)+htmlDesfalques(d);
   else if(S.matchTab==='noticias')c.innerHTML=htmlNoticias(d.news,m);
   else if(S.matchTab==='confronto'||S.matchTab==='analise'){
-    /* Jogo ao vivo redesenha a cada segundo: sem cache a aba voltava pro
-       "Carregando" sem parar. Mostra o último HTML na hora e atualiza
-       por trás (placar muda = projeção recalcula). */
     const chave=S.matchTab+':'+m.id+':'+m.home.score+'x'+m.away.score+':'+premium;
     cacheCliente.abaHtml=cacheCliente.abaHtml||{};
     c.innerHTML=cacheCliente.abaHtml[chave]||carregando();
@@ -504,7 +516,7 @@ function desenharPartida(){
       .catch(()=>{const el=$('#partida-conteudo');
         if(S.view==='partida'&&el&&!cacheCliente.abaHtml[chave])
           el.innerHTML=bloco('analise-basica',S.matchTab==='analise'?'Análise do confronto':'Confrontos diretos',
-            '<div class="vazio">'+(S.matchTab==='analise'?'Projeção indisponível neste jogo agora.':'Sem confronto direto recente.')+'</div>');});}
+            '<div class="vazio">'+(S.matchTab==='analise'?'Projeção indisponível neste jogo agora.':'Sem confronto direto recente.')+'</div>',{dentro:true,classe:'cartao-analise'});});}
   ligarLances(c);ligarJogadores(c,d);
   buscarTransmissao(d);
   if(y&&Math.abs(window.scrollY-y)>2)window.scrollTo(0,y);
@@ -513,24 +525,34 @@ function htmlInfoJogo(d){
   const m=d.match;
   const dataExt=new Date(m.date).toLocaleDateString('pt-BR',{timeZone:'America/Boa_Vista',weekday:'long',day:'2-digit',month:'long'})
     +' às '+hora(m.date)+' (horário de Boa Vista)';
-  const linha=(ico,rotulo,valor)=>valor?`<div class="info-linha"><span class="info-ico">${ico}</span>
-    <span><small>${rotulo}</small><b>${valor}</b></span></div>`:'';
+  const ICO_INFO={
+    trofeu:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M7 5H4a1 1 0 0 0-1 1c0 2.2 1.8 4 4 4M17 5h3a1 1 0 0 1 1 1c0 2.2-1.8 4-4 4M12 14v3M8.5 20h7M10 17h4l.7 3H9.3L10 17Z"/></svg>',
+    calendario:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
+    local:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>',
+    apito:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="15" r="5.5"/><circle cx="9" cy="15" r="1.6"/><path d="M12.5 11.5 20 9l-1.2 3.4-5 .6"/></svg>',
+    tv:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="m8.5 3 3.5 4 3.5-4"/></svg>',
+    publico:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="9" cy="8.5" r="3.5"/><path d="M3 20c.8-3.2 3-4.8 6-4.8s5.2 1.6 6 4.8M16 5.6a3.5 3.5 0 0 1 0 5.9M18.6 15.5c1.4.7 2.3 2.1 2.7 4.5"/></svg>',
+    clima:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18h9.5a4.5 4.5 0 0 0 .8-8.9A6 6 0 0 0 5.6 11 3.8 3.8 0 0 0 7 18Z"/></svg>'};
+  const linha=(ico,rotulo,valor)=>valor?`<div class="info-linha"><span class="info-ico">${ICO_INFO[ico]}</span>
+    <span class="info-txt"><small>${rotulo}</small><b>${valor}</b></span></div>`:'';
   const canais=d.broadcast?d.broadcast.split('·').map(c=>`<span class="selo-canal">${esc(c.trim())}</span>`).join(' ')
     :'<span id="transmissao">'+bolinhas()+'</span>';
-  return bloco('info','Informações do jogo',
-    linha('🏆','Competição',esc(m.leagueName||m.league))+
-    linha('📅','Data e hora',esc(dataExt))+
-    linha('📍','Local',esc([d.venue,d.city].filter(Boolean).join(' — ')))+
-    linha('🕶','Árbitro',esc((d.officials||[]).join(', ')))+
-    linha('📺','Onde assistir',canais)+
-    linha('👥','Capacidade do estádio',d.capacity?Number(d.capacity).toLocaleString('pt-BR')+' lugares':'')+
-    linha('👥','Público',d.attendance?Number(d.attendance).toLocaleString('pt-BR'):'')+
-    linha('☁️','Clima',esc(d.weather||'')));
+  const foto=d.venueImage?`<div class="info-foto"><img src="${esc(d.venueImage)}" alt="" loading="lazy" onerror="this.parentNode.remove()">
+    ${d.venue?`<span class="info-foto-nome">${esc(d.venue)}</span>`:''}</div>`:'';
+  return bloco('info','Informações do jogo',foto+`<div class="info-corpo">`+
+    linha('trofeu','Competição',esc(m.leagueName||m.league))+
+    linha('calendario','Data e hora',esc(dataExt))+
+    linha('local','Local',esc([d.venue,d.city].filter(Boolean).join(' — ')))+
+    linha('apito','Árbitro',esc((d.officials||[]).join(', ')))+
+    linha('tv','Onde assistir',canais)+
+    linha('publico','Capacidade do estádio',d.capacity?Number(d.capacity).toLocaleString('pt-BR')+' lugares':'')+
+    linha('publico','Público',d.attendance?Number(d.attendance).toLocaleString('pt-BR'):'')+
+    linha('clima','Clima',esc(d.weather||''))+`</div>`,{dentro:true,classe:'cartao-info'});
 }
 function htmlDesfalques(d){
   const desfalques=(d.injuries||[]).flatMap(t=>t.list.map(i=>
     `<div class="linha-info"><span>${esc(t.team)}</span><b>${esc(i.player)} — ${esc(i.status)}</b></div>`)).join('');
-  return desfalques?bloco('desfalques','Lesionados e desfalques',desfalques):'';
+  return desfalques?bloco('desfalques','Lesionados e desfalques',desfalques,{classe:'cartao-lista'}):'';
 }
 async function recentesDosDois(d){
   const m=d.match;
@@ -548,12 +570,12 @@ function linhaForma(nome,rows){
 }
 async function htmlConfronto(d){
   const m=d.match;const [rh,ra]=await recentesDosDois(d);
-  const ultimas=(time,rows)=>`<div class="ultimas-cab">${time.logo?`<img src="${esc(time.logo)}" alt="">`:''}<b>${esc(time.name)}</b>
+  const ultimas=(time,rows)=>`<div class="ultimas-cab">${time.logo?`<img src="${esc(time.logo)}" alt="" onerror="this.remove()">`:''}<b>${esc(time.name)}</b>
       <span class="forma">${rows.slice(-5).map(r=>`<i class="${r.result}">${r.result}</i>`).join('')}</span></div>`+
     rows.slice(-10).reverse().map(r=>`<div class="ultima-linha">
       <i class="chip-resultado ${r.result}">${r.result}</i>
       <span class="ultima-data">${new Date(r.date).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit'})}</span>
-      ${r.oppLogo?`<img src="${esc(r.oppLogo)}" alt="">`:'<span class="sem-escudo">?</span>'}
+      ${r.oppLogo?`<img src="${esc(r.oppLogo)}" alt="" onerror="this.outerHTML='<span class=sem-escudo>${esc((r.opp||'?')[0])}</span>'">`:`<span class="sem-escudo">${esc((r.opp||'?')[0])}</span>`}
       <span class="ultima-opp">${esc(r.opp)} <small>${r.home?'casa':'fora'}</small></span>
       <b>${r.gf} × ${r.ga}</b></div>`).join('');
   const diretos=rh.filter(r=>r.oppId===String(m.away.id)||normNomeCli(r.opp)===normNomeCli(m.away.name));
@@ -569,15 +591,15 @@ async function htmlConfronto(d){
      <b class="selo-placar">${r.home?r.gf+' × '+r.ga:r.ga+' × '+r.gf}</b>
      <span>${esc(r.home?m.away.name:m.home.name)}</span></div>`).join('')
     :'<div class="vazio">Sem confronto direto recente.</div>';
-  return bloco('ultimas10','Últimas 10 partidas',ultimas(m.home,rh)+ultimas(m.away,ra))+
-    bloco('h2h','Confrontos diretos',h2h);
+  return bloco('ultimas10','Últimas 10 partidas',ultimas(m.home,rh)+ultimas(m.away,ra),{classe:'cartao-lista'})+
+    bloco('h2h','Confrontos diretos',h2h,{classe:'cartao-lista'});
 }
 const normNomeCli=s=>(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
 async function buscarTransmissao(d){
   const el=$('#transmissao');if(!el)return;
   try{const q=`${d.match.home.name} x ${d.match.away.name} onde assistir transmissão`;
     const v=await api('/api/webinfo?q='+encodeURIComponent(q));
-    el.textContent=v.channels.length?v.channels.join(', ')+' ('+v.source+')':'não confirmado ainda';
+    el.innerHTML=v.channels.length?v.channels.map(c=>'<span class="selo-canal">'+esc(c)+'</span>').join(' '):'não confirmado ainda';
   }catch(e){el.textContent='ainda não confirmado';}
 }
 function notaJogador(stats){
@@ -587,62 +609,65 @@ function notaJogador(stats){
   return Math.max(4.5,Math.min(10,nota));
 }
 function htmlDestaques(d){
-  const linhas=[];
-  for(const t of d.players||[])for(const g of t.groups)for(const a of g.athletes){
+  const m=d.match;const times=[m.home,m.away];
+  const porTime=[[],[]];
+  (d.players||[]).forEach((t,ti)=>{for(const g of t.groups)for(const a of g.athletes){
     const ptsIdx=g.names.findIndex(n=>/points|goals/i.test(n));
-    if(ptsIdx>=0&&Number(a.stats[ptsIdx])>0)linhas.push({nome:a.name,id:a.id,v:a.stats[ptsIdx],rotulo:'pts'});
-  }
-  if(!linhas.length){ // futebol: destaques dos rosters com nota da partida
-    for(const r of d.rosters||[])for(const p of r.roster){
+    if(ptsIdx>=0&&Number(a.stats[ptsIdx])>0)
+      porTime[ti].push({nome:a.name,id:a.id,v:a.stats[ptsIdx],cat:m.sport==='futebol'?'gols':'pontos',imp:Number(a.stats[ptsIdx])});
+  }});
+  if(!porTime[0].length&&!porTime[1].length){
+    (d.rosters||[]).forEach((r,ti)=>{for(const p of r.roster){
       const st=p.stats||{};
       const impacto=Number(st.totalGoals||0)*3+Number(st.goalAssists||0)*2+Number(st.shotsOnTarget||0)
         +Number(st.saves||0)*1.5+Number(st.totalShots||0)*.3;
-      if(impacto>0)linhas.push({nome:p.name,id:p.id,v:fmt1(notaJogador(st)),rotulo:'nota',impacto});
-    }
-    linhas.sort((a,b)=>b.impacto-a.impacto);
-  }else linhas.sort((a,b)=>Number(b.v)-Number(a.v));
-  if(!linhas.length)return '<div class="vazio">Sem destaques ainda.</div>';
-  return linhas.slice(0,6).map(l=>`<button class="jogador-linha" data-jogador="${esc(l.nome)}">
-    ${fotoJogador({name:l.nome,id:l.id})}
-    <span class="info"><b>${esc(l.nome)}</b><small>${l.rotulo==='nota'?'Nota na partida':''}</small></span><span class="num">${esc(l.v)}</span></button>`).join('');
+      if(impacto>0)porTime[ti].push({nome:p.name,id:p.id,v:fmt1(notaJogador(st)),
+        cat:Number(st.totalGoals||0)>0?st.totalGoals+(Number(st.totalGoals)>1?' gols':' gol'):(p.position||'nota'),imp:impacto});
+    }});
+  }
+  porTime.forEach(l=>l.sort((a,b)=>b.imp-a.imp));
+  if(!porTime[0].length&&!porTime[1].length)return '<div class="vazio">Sem destaques ainda.</div>';
+  return `<div class="destaques-grade">${porTime.map((l,ti)=>l.length?`<div class="destaque-time">
+    <div class="destaque-sigla">${esc(times[ti].abbr||times[ti].name)}</div>
+    ${l.slice(0,3).map(x=>`<button class="destaque-linha" data-jogador="${esc(x.nome)}">
+      ${fotoJogador({name:x.nome,id:x.id})}
+      <span class="info"><b>${esc(x.nome)}</b><small>${esc(x.cat)}</small></span>
+      <span class="destaque-valor">${esc(x.v)}</span></button>`).join('')}</div>`:'').join('')}</div>`;
 }
 function campoSvg(m,plays){
   const basquete=m.sport==='basquete';
   const ultimo=(plays||[]).find(p=>p.x!=null);
   const bx=ultimo?Math.max(4,Math.min(96,ultimo.x)):50, by=ultimo?Math.max(6,Math.min(94,ultimo.y)):50;
-  const fundo=basquete?'#8a5a2b':'#14532d';
-  const faixas=basquete?'':[0,1,2,3,4,5,6,7].map(i=>`<rect x="${i*12.5}" width="12.5" height="62" fill="${i%2?'rgba(255,255,255,.045)':'transparent'}"/>`).join('');
-  return `<div class="campo"><svg viewBox="0 0 100 62" role="img" aria-label="Telinha da partida">
-    <rect width="100" height="62" fill="${fundo}"/>${faixas}
-    <g stroke="rgba(255,255,255,.8)" fill="none" stroke-width=".5">
-      <rect x="2" y="2" width="96" height="58"/><line x1="50" y1="2" x2="50" y2="60"/>
-      <circle cx="50" cy="31" r="8"/>
-      ${basquete?'<circle cx="10" cy="31" r="3" stroke="#f5c518"/><circle cx="90" cy="31" r="3" stroke="#f5c518"/><rect x="2" y="20" width="16" height="22"/><rect x="82" y="20" width="16" height="22"/><path d="M18 14 A17 17 0 0 1 18 48"/><path d="M82 14 A17 17 0 0 0 82 48"/>'
-        :'<rect x="2" y="15" width="15" height="32"/><rect x="83" y="15" width="15" height="32"/><rect x="2" y="24" width="6" height="14"/><rect x="92" y="24" width="6" height="14"/><path d="M17 25 A8 8 0 0 1 17 37"/><path d="M83 25 A8 8 0 0 0 83 37"/><path d="M2 5 A3 3 0 0 0 5 2"/><path d="M95 2 A3 3 0 0 0 98 5"/><path d="M98 57 A3 3 0 0 0 95 60"/><path d="M5 60 A3 3 0 0 0 2 57"/>'}
-    </g>
-    <circle cx="50" cy="31" r=".8" fill="#fff"/>
-    ${basquete?'':'<circle cx="12" cy="31" r=".8" fill="#fff"/><circle cx="88" cy="31" r=".8" fill="#fff"/>'}
-    <g font-size="3.4" font-weight="800" fill="#fff">
-      <rect x="2.5" y="3" width="15" height="6.5" rx="3.25" fill="rgba(0,0,0,.55)"/>
-      ${m.home.logo?`<image href="${esc(m.home.logo)}" x="3.5" y="3.7" width="5" height="5"/>`:''}
-      <text x="9.5" y="7.6">${esc(m.home.abbr||'')}</text>
-      <rect x="82.5" y="3" width="15" height="6.5" rx="3.25" fill="rgba(0,0,0,.55)"/>
-      <text x="84" y="7.6">${esc(m.away.abbr||'')}</text>
-      ${m.away.logo?`<image href="${esc(m.away.logo)}" x="91.5" y="3.7" width="5" height="5"/>`:''}
-    </g>
-    <rect x="34" y="3" width="32" height="7.5" rx="3.75" fill="rgba(0,0,0,.45)"/>
-    <text x="50" y="8.6" text-anchor="middle" fill="#fff" font-size="4.6" font-weight="800">${m.home.score==null?'':m.home.score} × ${m.away.score==null?'':m.away.score}${m.state==='post'?' · Encerrado':m.state==='in'?' · '+esc(m.clock):''}</text>
-    <circle cx="${bx}" cy="${by*0.62}" r="3.4" fill="rgba(255,255,255,.25)"/>
-    <circle cx="${bx}" cy="${by*0.62}" r="2.1" fill="#fff" stroke="#0b0f14" stroke-width=".6"/>
-  </svg></div>`;
+  const cores={basquete:['#8a5a2b','#a06a33'],handebol:['#1e4d7a','#2563eb'],volei:['#1e4d7a','#2563eb'],
+    hoquei:['#dbeafe','#bfdbfe'],tenis:['#1d6fb8','#2563eb']}[m.sport]||['#14532d','#166534'];
+  const faixas=[0,1,2,3,4,5,6,7,8,9].map(i=>`<rect x="${i*10}" width="10" height="62" fill="${cores[i%2]}"/>`).join('');
+  const linhas=basquete
+    ?'<circle cx="50" cy="31" r="8.5"/><rect x="2" y="20" width="16" height="22"/><rect x="82" y="20" width="16" height="22"/><path d="M18 14 A17 17 0 0 1 18 48"/><path d="M82 14 A17 17 0 0 0 82 48"/><circle cx="10" cy="31" r="3"/><circle cx="90" cy="31" r="3"/>'
+    :'<circle cx="50" cy="31" r="8.5"/><rect x="2" y="14" width="14" height="34"/><rect x="84" y="14" width="14" height="34"/><rect x="2" y="22" width="6" height="18"/><rect x="92" y="22" width="6" height="18"/>';
+  const selo=(t,cls)=>`<span class="telinha-selo ${cls}">${t.logo?`<img src="${esc(t.logo)}" alt="" onerror="this.remove()">`:''}${esc(t.abbr||t.name)}</span>`;
+  const status=m.state==='post'?'Encerrado':m.state==='in'?esc(m.clock||''):hora(m.date);
+  return `<div class="campo">
+    <svg viewBox="0 0 100 62" preserveAspectRatio="none" role="img" aria-label="Telinha da partida">
+      ${faixas}
+      <g stroke="rgba(255,255,255,.55)" fill="none" stroke-width=".7">
+        <rect x="2" y="2" width="96" height="58"/><line x1="50" y1="2" x2="50" y2="60"/>${linhas}
+      </g>
+      <circle cx="50" cy="31" r=".7" fill="rgba(255,255,255,.8)"/>
+      ${basquete?'':'<circle cx="12" cy="31" r=".7" fill="rgba(255,255,255,.8)"/><circle cx="88" cy="31" r=".7" fill="rgba(255,255,255,.8)"/>'}
+    </svg>
+    ${selo(m.home,'esq')}${selo(m.away,'dir')}
+    <span class="telinha-placar">${m.state==='in'?'<i class="ponto-vivo"></i>':''}${m.home.score==null?'':m.home.score+' × '+m.away.score+' · '}${status}</span>
+    ${m.state==='in'?`<span class="bola" style="left:${bx}%;top:${by}%"><i></i></span>`:''}
+  </div>`;
 }
 function htmlPosse(d){
   const [a,b]=d.stats||[];if(!a||!b)return '';
   const pa=(a.stats||[]).find(x=>x.name==='possessionPct'),pb=(b.stats||[]).find(x=>x.name==='possessionPct');
   if(!pa||!pb)return '';
   const va=parseFloat(String(pa.value).replace(',','.'))||0,vb=parseFloat(String(pb.value).replace(',','.'))||0;
-  return `<div class="posse"><div class="posse-nums"><span>${esc(d.match.home.abbr||'')} ${esc(pa.value)}</span>
-    <span>Posse de bola</span><span>${esc(pb.value)} ${esc(d.match.away.abbr||'')}</span></div>
+  const pct=v=>String(v).replace('.',',')+(String(v).includes('%')?'':'%');
+  return `<div class="posse"><div class="posse-nums"><span>${esc(d.match.home.abbr||'')} ${pct(pa.value)}</span>
+    <span>Posse de bola</span><span>${pct(pb.value)} ${esc(d.match.away.abbr||'')}</span></div>
     <div class="barra"><i style="width:${va}%"></i><b style="width:${vb}%"></b></div></div>`;
 }
 function iconeLance(p){
@@ -657,38 +682,49 @@ function iconeLance(p){
 }
 function htmlAoVivo(d){
   const m=d.match;const filtro=store.get('filtroLances','todos');
-  let plays=d.plays||[];
+  const todos=d.plays||[];
+  const chave=todos.filter(p=>p.type&&!/^falta$/i.test(p.type));
+  let plays=chave.length?chave:todos;
   if(filtro==='pontos')plays=plays.filter(p=>p.scoring);
+  plays=plays.slice(0,10);
   let ultimoPeriodo=null;let linhas='';
-  for(const p of plays.slice(0,filtro==='pontos'?14:40)){
+  const agoraMin=parseInt(m.clock)||0;
+  for(const p of plays){
     if(p.period!==ultimoPeriodo){ultimoPeriodo=p.period;
-      linhas+=`<div class="separador">${m.sport==='futebol'?(p.period===1?'1º tempo':'2º tempo'):p.period+'º período'}</div>`;}
-    const titulo=p.type?(p.player?p.type+' · '+p.player:p.type):'';
-    const desc=p.text&&p.text!==p.type&&p.text!==p.player?p.text:'';
-    linhas+=`<div class="lance ${p.scoring?'':'comum'}">
-      <span class="tempo">${esc(p.clock)}</span>
+      linhas+=`<div class="separador-lance"><span>${m.sport==='futebol'?(p.period===1?'1º tempo':p.period===2?'2º tempo':p.period+'º período'):p.period+'º período'}</span></div>`;}
+    const titulo=p.type?(p.player?p.type+' · '+p.player:p.type):(p.text||'');
+    const recente=m.state==='in'&&agoraMin-(parseInt(p.clock)||0)<=2&&agoraMin>=(parseInt(p.clock)||0);
+    const cls=p.scoring?'gol':(p.type?'medio':'comum');
+    linhas+=`<div class="lance ${cls}">
+      <span class="tempo ${recente?'recente':''}">${esc(p.clock)}</span>
       <span class="lance-ico">${iconeLance(p)}${p.player?`<button data-jogador="${esc(p.player)}">${fotoJogador({name:p.player,id:p.playerId})}</button>`:''}</span>
-      <span>${p.scoring?`<span class="selo">${m.sport==='futebol'?'GOL':'PONTO'}</span> `:''}${titulo?`<b>${esc(titulo)}</b>`:''}${desc?`${titulo?'<br>':''}<small style="color:var(--mut)">${esc(desc)}</small>`:''}</span>
-      <span class="placar-momento">${p.scoring&&p.homeScore!=null?p.homeScore+' × '+p.awayScore:(p.teamId===String(m.home.id)?'('+(m.home.abbr||'')+')':p.teamId===String(m.away.id)?'('+(m.away.abbr||'')+')':'')}</span></div>`;
+      <span class="lance-txt">${esc(titulo)}</span>
+      <span class="lance-dir">${p.scoring&&p.homeScore!=null?`<b class="placar-momento">${p.homeScore} × ${p.awayScore}</b>`:(p.teamId===String(m.home.id)?'('+(m.home.abbr||'')+')':p.teamId===String(m.away.id)?'('+(m.away.abbr||'')+')':'')}</span></div>`;
   }
-  return bloco('telinha','Telinha do jogo',campoSvg(m,d.plays)+htmlPosse(d))+
-    `<div class="filtros"><button data-flance="todos" class="${filtro==='todos'?'ativo':''}">Todos</button>
-     <button data-flance="pontos" class="${filtro==='pontos'?'ativo':''}">${m.sport==='futebol'?'Só gols':'Só pontos'}</button></div>`+
-    bloco('lances','Lances',linhas||'<div class="vazio">Sem lances ainda.</div>');
+  return bloco('telinha','Telinha do jogo',
+    campoSvg(m,d.plays)+`<div class="telinha-baixo">${htmlPosse(d)}
+    <div class="lances-cab"><span>Lances</span>
+      <span class="lances-filtros"><button data-flance="todos" class="${filtro==='todos'?'ativo':''}">Todos</button>
+      <button data-flance="pontos" class="${filtro==='pontos'?'ativo':''}">${m.sport==='futebol'?'Só gols':'Só pontos'}</button></span></div>
+    <div class="lances-lista">${linhas||'<div class="vazio">Sem lances ainda.</div>'}</div></div>`,
+    {classe:'cartao-telinha'});
 }
 function ligarLances(raiz){raiz.querySelectorAll('[data-flance]').forEach(b=>b.onclick=()=>{
   store.set('filtroLances',b.dataset.flance);desenharPartida();});}
 function htmlStats(d){
   const [a,b]=d.stats||[];
-  if(!a||!b)return bloco('stats','Estatísticas','<div class="vazio">Estatísticas ainda não disponíveis.</div>');
+  if(!a||!b)return bloco('stats','Estatísticas','<div class="vazio">Estatísticas ainda não disponíveis.</div>',{classe:'cartao-lista'});
   const mapaB=Object.fromEntries(b.stats.map(s=>[s.label,s.value]));
+  const virg=v=>String(v).replace(/(\d)\.(\d)/g,'$1,$2');
   const linhas=a.stats.filter(s=>mapaB[s.label]!==undefined).map(s=>{
-    const va=parseFloat(String(s.value).replace('%',''))||0, vb=parseFloat(String(mapaB[s.label]).replace('%',''))||0;
+    const va=parseFloat(String(s.value).replace('%','').replace(',','.'))||0,
+          vb=parseFloat(String(mapaB[s.label]).replace('%','').replace(',','.'))||0;
     const tot=va+vb||1;
-    return `<div class="stat-linha"><div class="stat-nums"><span>${esc(s.value)}</span><span>${esc(mapaB[s.label])}</span></div>
-      <div class="stat-nome">${esc(s.label)}</div>
-      <div class="barra"><i style="width:${va/tot*100}%"></i><b style="width:${vb/tot*100}%"></b></div></div>`;}).join('');
-  return bloco('stats',`Estatísticas · ${d.match.home.name} × ${d.match.away.name}`,linhas||'<div class="vazio">Sem estatísticas comparáveis.</div>');
+    return `<div class="stat-linha"><span class="stat-valor">${esc(virg(s.value))}</span>
+      <span class="stat-centro"><span class="stat-nome">${esc(s.label)}</span>
+      <span class="barra"><i style="width:${va/tot*100}%"></i><b style="width:${vb/tot*100}%"></b></span></span>
+      <span class="stat-valor dir">${esc(virg(mapaB[s.label]))}</span></div>`;}).join('');
+  return bloco('stats','Estatísticas',linhas||'<div class="vazio">Sem estatísticas comparáveis.</div>',{classe:'cartao-lista cartao-stats'});
 }
 function fotoJogador(p){
   const ini=esc((p.name||'?').trim().split(/\s+/).map(x=>x[0]).slice(0,2).join('').toUpperCase());
@@ -709,61 +745,73 @@ function linhasFormacao(titulares,formacao){
   }
   return [goleiro,...linhas].filter(l=>l.length);
 }
-function pontoCampo(p){
+function pontoCampo(p,x,y){
   const st=p.stats||{};
   const gol=Number(st.totalGoals||0)>0, cartao=Number(st.redCards||0)>0?'vermelho':Number(st.yellowCards||0)>0?'amarelo':'';
-  return `<button class="ponto-campo" data-jogador="${esc(p.name)}" title="${esc(p.name)}">
-    <span class="ponto-foto">${fotoJogador(p)}${gol?'<i class="selo-gol"></i>':''}${cartao?`<i class="selo-cartao ${cartao}"></i>`:''}${p.jersey?`<i class="selo-num">${esc(p.jersey)}</i>`:''}</span>
+  return `<button class="ponto-campo" data-jogador="${esc(p.name)}" title="${esc(p.name)}" style="left:${x}%;top:${y}%">
+    <span class="ponto-foto">${fotoJogador(p)}${gol?'<i class="selo-gol">⚽</i>':''}${cartao?`<i class="selo-cartao ${cartao}"></i>`:''}${p.jersey?`<i class="selo-num">${esc(p.jersey)}</i>`:''}</span>
     <small>${esc(p.name.split(/\s+/).slice(-1)[0])}</small></button>`;
 }
 function campinhoEscalacao(d){
-  // campinho VERTICAL único: mandante em cima, visitante embaixo espelhado
   const [rh,ra]=d.rosters||[];
-  const metade=(r,time,inverter)=>{
+  const metade=(r,inverter)=>{
     if(!r)return '';
     const titulares=r.roster.filter(p=>p.starter);
-    let linhas=linhasFormacao(titulares,r.formation);
-    if(inverter)linhas=[...linhas].reverse();
-    return `<div class="metade-campo"><span class="pill-time">${time.logo?`<img src="${esc(time.logo)}" alt="">`:''}${esc(time.abbr||time.name)}${r.formation?' · '+esc(r.formation):''}</span>
-      ${linhas.map(l=>`<div class="linha-campo">${l.map(pontoCampo).join('')}</div>`).join('')}</div>`;
+    const linhas=linhasFormacao(titulares,r.formation);
+    return linhas.map((l,li)=>{
+      const yBase=linhas.length>1?7+li*(36/(linhas.length-1)):25;
+      return l.map((p,i)=>{
+        const x=(i+1)/(l.length+1)*100;
+        return pontoCampo(p,inverter?100-x:x,inverter?100-yBase:yBase);
+      }).join('');
+    }).join('');
   };
+  const pill=(r,time,cls)=>r?`<span class="pill-time ${cls}">${time.logo?`<img src="${esc(time.logo)}" alt="" onerror="this.remove()">`:''}${esc(time.abbr||time.name)}${r.formation?' · '+esc(r.formation):''}</span>`:'';
   return `<div class="campo-escalacao vertical">
-    <svg class="campo-linhas" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><g stroke="rgba(255,255,255,.55)" fill="none" stroke-width=".5"><rect x="3" y="3" width="94" height="94" rx="2"/><line x1="3" y1="50" x2="97" y2="50"/><circle cx="50" cy="50" r="11"/><rect x="28" y="3" width="44" height="14"/><rect x="40" y="3" width="20" height="6"/><rect x="28" y="83" width="44" height="14"/><rect x="40" y="91" width="20" height="6"/></g></svg>
-    ${metade(rh,d.match.home,false)}${metade(ra,d.match.away,true)}</div>
-    <div class="legenda-campo">Toque num jogador pra ver a ficha</div>`;
+    <svg class="campo-linhas" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><g stroke="rgba(255,255,255,.55)" fill="none" stroke-width=".7"><rect x="3" y="3" width="94" height="94"/><line x1="3" y1="50" x2="97" y2="50"/><circle cx="50" cy="50" r="10"/><rect x="26" y="3" width="48" height="14"/><rect x="38" y="3" width="24" height="6"/><rect x="26" y="83" width="48" height="14"/><rect x="38" y="91" width="24" height="6"/></g></svg>
+    ${pill(rh,d.match.home,'topo')}${pill(ra,d.match.away,'base')}
+    ${metade(rh,false)}${metade(ra,true)}</div>
+    <div class="legenda-campo">Toque num jogador pra ver a ficha completa dele.</div>`;
 }
 function htmlEscalacao(d){
   const times=[d.match.home,d.match.away];
   const temJogadores=(d.rosters||[]).some(r=>r.roster&&r.roster.length)||(d.players||[]).length;
   if(!temJogadores)
-    return bloco('esc','Escalações','<div class="vazio">Escalação e elenco ainda não disponíveis.</div>');
+    return bloco('esc','Escalações','<div class="vazio">Escalação e elenco ainda não disponíveis.</div>',{classe:'cartao-lista'});
   const oficiais=(d.rosters||[]).length===2&&(d.rosters||[]).every(r=>!r.provavel&&r.roster.some(p=>p.starter));
   let html='';
-  if(oficiais)html+=bloco('esc-campo','Escalação no campinho',campinhoEscalacao(d));
-  (d.rosters||[]).forEach((r,i)=>{
-    const nome=times[i]?times[i].name:'Time';
-    const linha=p=>`<button class="jogador-linha" data-jogador="${esc(p.name)}">
+  if(oficiais)html+=bloco('esc-campo','Escalação no campinho',campinhoEscalacao(d),{classe:'cartao-campinho'});
+  const linha=(p,r)=>{
+    const st=p.stats||{};
+    const jogou=Number(st.totalGoals||0)+Number(st.goalAssists||0)+Number(st.totalShots||0)
+      +Number(st.saves||0)+Number(st.foulsCommitted||0)+Number(st.yellowCards||0)>0;
+    return `<button class="jogador-linha ${r&&!r.provavel&&!p.starter&&!jogou?'nao-jogou':''}" data-jogador="${esc(p.name)}">
       ${fotoJogador(p)}
       <span class="info"><b>${esc(p.name)}</b><small>${esc(p.position)}${p.jersey?' · nº '+esc(p.jersey):''}</small></span>
-      ${!r.provavel&&p.stats?`<span class="nota">${fmt1(notaJogador(p.stats))}</span>`:''}</button>`;
+      ${r&&!r.provavel&&jogou?`<span class="nota">${fmt1(notaJogador(st))}</span>`:''}
+      <span class="jogador-seta">›</span></button>`;};
+  (d.rosters||[]).forEach((r,i)=>{
+    const nome=times[i]?times[i].name:'Time';
+    const cab=`<div class="elenco-cab">${times[i]&&times[i].logo?`<img src="${esc(times[i].logo)}" alt="" onerror="this.remove()">`:''}
+      <b>${esc(nome)}</b>${r.formation?`<span class="formacao-pill">${esc(r.formation)}</span>`:''}${r.provavel?'<span class="formacao-pill">provável</span>':''}</div>`;
     if(r.provavel){
       const grupos=[['Goleiros','G'],['Defensores','D'],['Meias','M'],['Atacantes','F']];
-      const usados=new Set();let corpo='<div class="separador">Escalação oficial ainda não saiu — elenco do time</div>';
+      const usados=new Set();let corpo=cab;
       for(const [rotulo,g] of grupos){
         const ps=r.roster.filter(p=>p.grupo===g);
         ps.forEach(p=>usados.add(p.id));
-        if(ps.length)corpo+=`<div class="separador">${rotulo}</div>`+ps.map(linha).join('');
+        if(ps.length)corpo+=`<div class="grupo-rotulo">${rotulo}</div>`+ps.map(p=>linha(p,r)).join('');
       }
       const outros=r.roster.filter(p=>!usados.has(p.id));
-      if(outros.length)corpo+='<div class="separador">Outros</div>'+outros.map(linha).join('');
-      html+=bloco('esc'+i,`${nome} · provável`,corpo);
+      if(outros.length)corpo+='<div class="grupo-rotulo">Outros</div>'+outros.map(p=>linha(p,r)).join('');
+      html+=bloco('esc'+i,nome,corpo,{classe:'cartao-lista sem-titulo-lista'});
     }else{
       const titulares=r.roster.filter(p=>p.starter), banco=r.roster.filter(p=>!p.starter);
-      // com campinho, lista só o banco (igual ao interno)
-      html+=bloco('esc'+i,`${nome}${r.formation?' · '+r.formation:''}`,
-        (oficiais?'':titulares.map(linha).join(''))+
-        (banco.length?`<div class="separador">Banco</div>`+banco.map(linha).join(''):'')+
-        (!titulares.length&&!banco.length?'<div class="vazio">Sem jogadores.</div>':''));
+      html+=bloco('esc'+i,nome,cab+
+        (oficiais?'':titulares.map(p=>linha(p,r)).join(''))+
+        (banco.length?`<div class="grupo-rotulo">Reservas</div>`+banco.map(p=>linha(p,r)).join(''):'')+
+        (!titulares.length&&!banco.length?'<div class="vazio">Sem jogadores.</div>':''),
+        {classe:'cartao-lista sem-titulo-lista'});
     }
   });
   if(!html){
@@ -773,7 +821,7 @@ function htmlEscalacao(d){
         `<button class="jogador-linha" data-jogador="${esc(a.name)}" data-stats='${esc(JSON.stringify(g.labels.map((l,j)=>({l,v:a.stats[j]}))))}'>
         ${fotoJogador(a)}
         <span class="info"><b>${esc(a.name)}</b><small>${esc(a.position)}${a.starter?' · titular':''}</small></span>
-        <span class="num">${esc(a.stats[0]||'')}</span></button>`).join(''));
+        <span class="num">${esc(a.stats[0]||'')}</span><span class="jogador-seta">›</span></button>`).join(''),{classe:'cartao-lista'});
     });
   }
   return html;
@@ -828,26 +876,30 @@ async function htmlAnalise(d){
   const fim=m.state==='post';
   const projLinha=(rotulo,esperado,atual)=>{
     const bateu=atual>=esperado;
-    const cls=fim?(bateu?'bateu':'nao-bateu'):(bateu?'bateu':'');
-    const selo=bateu?'✓ bateu':fim?'✕ não bateu':`faltam ${fmt1(esperado-atual)}`;
-    return `<div class="proj ${cls}"><div class="cab"><span>${esc(rotulo)}</span>
-      <span>${fmt1(esperado)} · ${selo}</span></div>
-      <div class="base">agora: ${atual} · faixa provável ${fmt1(esperado*0.7)}–${fmt1(esperado*1.3)}</div>
-      <div class="progresso"><i style="width:${Math.min(100,esperado?atual/esperado*100:0)}%"></i></div></div>`;
+    const cls=bateu?'bateu':fim?'nao-bateu':'';
+    const selo=bateu?'<span class="selo-proj bateu">✓ bateu</span>'
+      :fim?'<span class="selo-proj nao-bateu">✕ não bateu</span>'
+      :`<span class="selo-proj">faltam ${fmt1(esperado-atual)}</span>`;
+    return `<div class="proj ${cls}">
+      <span class="proj-valor">${fmt1(esperado)}</span>
+      <span class="proj-centro"><span class="proj-rotulo">${esc(rotulo)} ${selo}</span>
+        <span class="proj-agora">agora: <b>${atual}</b> · faixa provável ${fmt1(esperado*0.7)}–${fmt1(esperado*1.3)}</span>
+        <span class="progresso"><i style="width:${Math.min(100,esperado?atual/esperado*100:0)}%"></i></span></span>
+      <span class="proj-valor dir">${atual}</span></div>`;
   };
   const placares=[];
   {const pois0=(l,k)=>Math.exp(-l)*Math.pow(l,k)/[1,1,2,6,24,120,720][k];
    for(let i=0;i<=5;i++)for(let j=0;j<=5;j++)placares.push([pois0(expH,i)*pois0(expA,j),i,j]);
    placares.sort((a,b)=>b[0]-a[0]);}
-  const placaresHtml=`<div style="padding:14px;text-align:center">Placares mais prováveis: <b>${
+  const placaresHtml=`<div class="placares-provaveis">Placares mais prováveis: <b>${
     placares.slice(0,3).map(([pr,i,j])=>`${esc(m.home.abbr||m.home.name)} ${i} × ${j} ${esc(m.away.abbr||m.away.name)} (${Math.round(pr*100)}%)`).join(' · ')}</b></div>`;
   const basico=bloco('analise-basica','Análise do confronto',
-    `<div style="padding:14px 14px 4px"><div class="favorito">Favorito pelos números: <span>${esc(fav)}</span></div>
+    `<div class="analise-corpo"><div class="favorito">Favorito pelos números: <span>${esc(fav)}</span></div>
      <div class="barra-prob" id="barra-prob"></div>
      <div class="expectativa">Expectativa de ${unidade}: <b>${esc(m.home.abbr||'')} ${fmt1(expH)} × ${fmt1(expA)} ${esc(m.away.abbr||'')}</b> · total ≈ ${fmt1(total)} ${unidade}</div>
-     ${premium?`<div class="pills-premium"><span>Faixa provável total ${fmt1(total*0.7)}–${fmt1(total*1.3)}</span><span>Confiança ${conf>=75?'alta':conf>=60?'média':'baixa'} · ${conf}%</span></div>`
-       :`<div class="pill-cadeado">🔒 Faixa provável e confiança no Premium</div>`}
-    </div>`);
+     ${premium?`<div class="pills-premium"><span class="pill-faixa">Faixa provável total ${fmt1(total*0.7)}–${fmt1(total*1.3)}</span><span class="pill-conf ${conf>=75?'alta':conf>=60?'media':'baixa'}">Confiança ${conf>=75?'alta':conf>=60?'média':'baixa'} · ${conf}%</span></div>`
+       :`<div class="pill-cadeado-wrap"><span class="pill-cadeado">🔒 Faixa provável e confiança no Premium</span></div>`}
+    </div>`,{dentro:true,classe:'cartao-analise'});
   // probabilidades (Poisson sobre os gols esperados)
   const pois=(l,k)=>Math.exp(-l)*Math.pow(l,k)/[1,1,2,6,24,120,720,5040,40320][k];
   let pH=0,pE=0,pA=0;
@@ -857,19 +909,6 @@ async function htmlAnalise(d){
   const probabilidades=`<span style="flex:${Math.max(pH,.09)}" class="bp-h">${esc(m.home.abbr||m.home.name)} ${pct(pH)}</span>
        <span style="flex:${Math.max(pE,.09)}" class="bp-e">Empate ${pct(pE)}</span>
        <span style="flex:${Math.max(pA,.09)}" class="bp-a">${esc(m.away.abbr||m.away.name)} ${pct(pA)}</span>`;
-  // momentum: lances dos últimos 10 minutos por time
-  let momentum='';
-  if(m.state==='in'&&m.sport==='futebol'){
-    const agora=parseInt(m.clock)||0;
-    const recentes=(d.plays||[]).filter(p=>{const mm=parseInt(p.clock);return !isNaN(mm)&&mm>agora-10;});
-    const mh=recentes.filter(p=>p.teamId===String(m.home.id)).length;
-    const ma=recentes.filter(p=>p.teamId===String(m.away.id)).length;
-    const tot=mh+ma||1;
-    momentum=bloco('momentum','Momentum · últimos 10 min',
-      `<div class="stat-linha"><div class="stat-nums"><span>${esc(m.home.name)}</span><span>${esc(m.away.name)}</span></div>
-       <div class="barra"><i style="width:${mh/tot*100}%"></i><b style="width:${ma/tot*100}%"></b></div></div>`);
-  }
-  const melhores=(m.state!=='pre')?bloco('melhores','Melhores jogadores da partida',htmlDestaques(d)):'';
   /* Projeções completas (bloco que tinha sumido e quebrava a aba Análise
      no carregando eterno): Premium vê tudo; grátis vê placares prováveis
      + prévia borrada com cadeado, igual ao app de dentro. */
@@ -878,18 +917,21 @@ async function htmlAnalise(d){
     projLinha(`${m.home.name} — ${unidade}`,expH,atualH)+
     projLinha(`${m.away.name} — ${unidade}`,expA,atualA);
   const completo=bloco('projecoes','Projeções estatísticas',placaresHtml+(premium
-    ?linhasProj+
-     `<div class="linha-info"><span>${esc(m.home.name)} — últimos jogos</span><b>${forma(rh)}</b></div>`+
-     `<div class="linha-info"><span>${esc(m.away.name)} — últimos jogos</span><b>${forma(ra)}</b></div>`
-    :`<div class="bloqueio-borrado"><div class="borrado" aria-hidden="true">${linhasProj}</div>
+    ?`<div class="proj-colunas"><span>Esperado</span><span></span><span>Agora</span></div>`+linhasProj+
+     `<div class="proj-extras">
+       <div class="linha-info"><span>${esc(m.home.name)} — últimos jogos</span><b>${forma(rh)}</b></div>
+       <div class="linha-info"><span>${esc(m.away.name)} — últimos jogos</span><b>${forma(ra)}</b></div></div>`
+    :`<div class="bloqueio-borrado">
+       <div class="borrado" aria-hidden="true">${['Gols esperados','Escanteios','Cartões','Chutes'].map(x=>
+         `<div class="borrado-linha"><span>${x}</span><span>•••</span></div>`).join('')}</div>
        <div class="bloqueio-centro"><span class="cadeado-circulo">🔒</span>
        <b>Projeções completas no Premium</b>
        <p>Cada estatística projetada por time, com faixa provável, confiança e o verde ✓ / vermelho ✕ do que bateu ao vivo.</p>
        ${contaAtual
-         ?'<button class="btn-liberar" onclick="document.querySelector(\'#btn-premium\').click()">👑 Liberar no Premium</button>'
+         ?'<button class="btn-liberar" onclick="document.querySelector(\'#btn-premium\').click()">Liberar no Premium</button>'
          :'<button class="btn-liberar" onclick="document.querySelector(\'#btn-conta\').click()">Criar conta e ganhar 7 dias grátis</button>'}
-       </div></div>`));
-  return basico.replace('id="barra-prob"></div>','id="barra-prob">'+probabilidades+'</div>')+momentum+completo+melhores;
+       </div></div>`),{dentro:true,classe:'cartao-analise'});
+  return basico.replace('id="barra-prob"></div>','id="barra-prob">'+probabilidades+'</div>')+completo;
 }
 const ESTATISTICAS_OBJETIVO={futebol:['Gols','Escanteios','Cartões','Chutes','Chutes no gol'],
   basquete:['Pontos','Rebotes','Assistências','Bolas de 3'],default:['Pontos']};
@@ -906,10 +948,10 @@ function htmlObjetivos(d,unidade){
   const m=d.match;const lista=objetivos[m.id]||[];
   const linhas=lista.map((o,i)=>{
     const agora=valorAtualObjetivo(d,o);const bateu=agora>=o.alvo;const fim=m.state==='post';
-    return `<div class="proj ${bateu?'bateu':fim?'nao-bateu':''}"><div class="cab">
-      <span>${esc(o.estatistica||unidade)} · ${esc(o.rotulo)}: ${o.alvo}</span><span>${bateu?'✓ bateu':fim?'✕ não bateu':'faltam '+(o.alvo-agora)}</span></div>
+    return `<div class="objetivo-salvo ${bateu?'bateu':fim?'nao-bateu':''}"><div class="cab">
+      <span>${esc(o.estatistica||unidade)} · ${esc(o.rotulo)}: <b>${o.alvo}</b></span><span>${bateu?'✓ bateu':fim?'✕ não bateu':'faltam '+(o.alvo-agora)}</span></div>
       <div class="progresso"><i style="width:${Math.min(100,agora/o.alvo*100)}%"></i></div>
-      <button data-del-obj="${i}" style="color:var(--mut);font-size:12px;margin-top:6px">remover</button></div>`;
+      <button data-del-obj="${i}" class="objetivo-remover">remover</button></div>`;
   }).join('');
   const podeCriar=premium||lista.length<1;
   const stats=ESTATISTICAS_OBJETIVO[m.sport]||ESTATISTICAS_OBJETIVO.default;
@@ -929,10 +971,10 @@ function htmlObjetivos(d,unidade){
       <div class="row"><input id="obj-alvo" type="number" min="1" placeholder="Ex.: 3">
       <button class="btn-verde" id="obj-add">Acompanhar</button></div></div>`
     :cadeadoHtml('No grátis é 1 objetivo por partida. Premium é ilimitado.');
-  return `<section class="bloco"><div class="bloco-cab"><span>Meu objetivo nesta partida</span>
-    <span><button class="btn-fechar-obj" id="obj-toggle">${aberto?'Fechar':'+ Objetivo'}</button>
-    <button class="setinha" data-recolher="objetivos" aria-label="Minimizar">${recolhidos.objetivos?'⌄':'⌃'}</button></span></div>
-    ${recolhidos.objetivos?'':`<div class="cartao">${linhas}${aberto?form:''}</div>`}</section>`;
+  return bloco('objetivos','Meu objetivo nesta partida',
+    (linhas?`<div class="objetivos-salvos">${linhas}</div>`:'')+(aberto?form:''),
+    {dentro:true,classe:'cartao-objetivo',
+     extra:`<button class="btn-fechar-obj" id="obj-toggle">${aberto?'Fechar':'+ Objetivo'}</button>`});
 }
 function ligarSeletor(sel){
   if(!sel)return;
