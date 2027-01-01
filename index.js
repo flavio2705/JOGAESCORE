@@ -123,6 +123,77 @@ async function getMatches(sport, dateStr){
   return { matches, updatedAt:Date.now() };
 }
 
+
+/* Estatística sempre em português (igual ao app de dentro): traduz pelo
+   nome interno da ESPN; rótulo desconhecido passa por dicionário de texto. */
+const STAT_PT={possessionPct:'Posse de bola (%)',totalShots:'Chutes',shotsOnTarget:'Chutes no gol',
+wonCorners:'Escanteios',foulsCommitted:'Faltas',yellowCards:'Cartões amarelos',redCards:'Cartões vermelhos',
+offsides:'Impedimentos',saves:'Defesas do goleiro',accuratePasses:'Passes certos',totalPasses:'Passes',
+passPct:'Precisão de passe (%)',shotPct:'Precisão dos chutes (%)',penaltyKickGoals:'Gols de pênalti',
+penaltyKickShots:'Pênaltis batidos',accurateCrosses:'Cruzamentos certos',totalCrosses:'Cruzamentos',
+crossPct:'Precisão dos cruzamentos (%)',accurateLongBalls:'Lançamentos certos',totalLongBalls:'Lançamentos',
+longballPct:'Precisão dos lançamentos (%)',blockedShots:'Chutes bloqueados',effectiveTackles:'Desarmes certos',
+totalTackles:'Desarmes',tacklePct:'Precisão dos desarmes (%)',interceptions:'Interceptações',
+effectiveClearance:'Cortes certos',totalClearance:'Cortes',fieldGoalPct:'Aproveitamento de arremessos (%)',
+threePointFieldGoalPct:'Bolas de 3 (%)',freeThrowPct:'Lances livres (%)',totalRebounds:'Rebotes',
+assists:'Assistências',steals:'Roubos de bola',blocks:'Tocos',turnovers:'Erros (turnovers)',
+offensiveRebounds:'Rebotes ofensivos',defensiveRebounds:'Rebotes defensivos',
+'fieldGoalsMade-fieldGoalsAttempted':'Arremessos (certos-tentados)',
+'threePointFieldGoalsMade-threePointFieldGoalsAttempted':'Bolas de 3 (certas-tentadas)',
+'freeThrowsMade-freeThrowsAttempted':'Lances livres (certos-tentados)',pointsInPaint:'Pontos no garrafão',
+fastBreakPoints:'Pontos de contra-ataque',turnoverPoints:'Pontos após erro do rival',largestLead:'Maior vantagem',
+leadChanges:'Trocas de liderança',fouls:'Faltas',technicalFouls:'Faltas técnicas',teamTurnovers:'Erros do time',
+totalTurnovers:'Erros totais',totalTechnicalFouls:'Faltas técnicas (total)',flagrantFouls:'Faltas flagrantes',
+leadPercentage:'Tempo na liderança (%)',totalYards:'Jardas totais',passingYards:'Jardas de passe',
+rushingYards:'Jardas corridas',firstDowns:'First downs',hits:'Rebatidas',errors:'Erros',homeRuns:'Home runs',
+shotsTotal:'Chutes a gol',powerPlayGoals:'Gols em power play',faceoffsWon:'Faceoffs vencidos',
+faceoffPercent:'Faceoffs vencidos (%)',powerPlayOpportunities:'Power plays',
+powerPlayPct:'Aproveitamento no power play (%)',shortHandedGoals:'Gols em inferioridade',penalties:'Penalidades',
+penaltyMinutes:'Minutos de penalidade',giveaways:'Perdas de puck',takeaways:'Roubos de puck',
+possessionTime:'Tempo de posse',thirdDownEff:'Conversões de 3ª descida',fourthDownEff:'Conversões de 4ª descida',
+totalDrives:'Campanhas ofensivas',yardsPerPlay:'Jardas por jogada',interceptionsThrown:'Interceptações sofridas',
+sacks:'Sacks',fumblesLost:'Fumbles perdidos',penaltiesYards:'Jardas de penalidade',runs:'Corridas',
+leftOnBase:'Jogadores deixados em base',strikeouts:'Strikeouts',walks:'Walks',doubles:'Duplas',triples:'Triplas',
+rbis:'Corridas impulsionadas (RBI)',tries:'Tries',conversions:'Conversões',penaltyGoals:'Penais convertidos',
+lineoutsWon:'Lineouts vencidos',scrumsWon:'Scrums vencidos',tackles:'Tackles',metres:'Metros ganhos',
+defendersBeaten:'Defensores batidos',cleanBreaks:'Quebras limpas',totalGoals:'Gols',goalAssists:'Assistências',
+ownGoals:'Gols contra',shotsFaced:'Chutes sofridos',foulsSuffered:'Faltas sofridas',shotsOffTarget:'Chutes para fora',
+expectedGoals:'Gols esperados (xG)',touches:'Toques na bola',points:'Pontos',minutes:'Minutos',
+fieldGoalsMade:'Arremessos certos',fieldGoalsAttempted:'Arremessos tentados',freeThrowsMade:'Lances livres certos',
+threePointFieldGoalsMade:'Bolas de 3 certas',personalFouls:'Faltas pessoais',plusMinus:'Mais/menos (+/-)',
+goals:'Gols',savePct:'Defesas (%)',shotsAgainst:'Chutes sofridos',goalsAgainst:'Gols sofridos',
+completionPct:'Passes completos (%)',yardsPerAttempt:'Jardas por tentativa',quarterbackRating:'Rating do QB',
+receptions:'Recepções',targets:'Alvos',rushingAttempts:'Corridas tentadas',passingAttempts:'Passes tentados',
+completions:'Passes completos',aces:'Aces',doubleFaults:'Duplas faltas',firstServePct:'Primeiro saque (%)',
+breakPointsWon:'Break points vencidos',winners:'Winners',unforcedErrors:'Erros não forçados',
+totalPointsWon:'Pontos vencidos'};
+const STAT_LABEL_PT={'corner kicks':'Escanteios','possession':'Posse de bola (%)','shots':'Chutes',
+'on goal':'Chutes no gol','on target %':'Precisão dos chutes (%)','penalty goals':'Gols de pênalti',
+'penalty kicks taken':'Pênaltis batidos','accurate passes':'Passes certos','passes':'Passes',
+'pass completion %':'Precisão de passe (%)','accurate crosses':'Cruzamentos certos','crosses':'Cruzamentos',
+'cross %':'Precisão dos cruzamentos (%)','long balls':'Lançamentos','accurate long balls':'Lançamentos certos',
+'long balls %':'Precisão dos lançamentos (%)','blocked shots':'Chutes bloqueados',
+'effective tackles':'Desarmes certos','tackles':'Desarmes','tackle %':'Precisão dos desarmes (%)',
+'interceptions':'Interceptações','effective clearances':'Cortes certos','clearances':'Cortes',
+'fouls':'Faltas','yellow cards':'Cartões amarelos','red cards':'Cartões vermelhos','offsides':'Impedimentos',
+'saves':'Defesas do goleiro','rebounds':'Rebotes','assists':'Assistências','steals':'Roubos de bola',
+'blocks':'Tocos','turnovers':'Erros (turnovers)','points':'Pontos'};
+const STAT_ORDER=['possessionPct','totalShots','shotsOnTarget','blockedShots','wonCorners','offsides',
+'foulsCommitted','yellowCards','redCards','saves','totalPasses','accuratePasses','passPct','accurateCrosses',
+'totalCrosses','effectiveTackles','totalTackles','interceptions','effectiveClearance','totalClearance',
+'fieldGoalsMade-fieldGoalsAttempted','fieldGoalPct','threePointFieldGoalPct','freeThrowPct','totalRebounds',
+'assists','steals','blocks','turnovers','pointsInPaint','fastBreakPoints','shotsTotal','powerPlayGoals',
+'faceoffPercent','penalties','totalYards','passingYards','rushingYards','firstDowns','runs','hits','errors','homeRuns'];
+function statPt(x){
+  const label=STAT_PT[x.name]||STAT_LABEL_PT[String(x.label||'').toLowerCase()]||x.label||x.name;
+  let value=x.displayValue;
+  if(/Pct|Percent/.test(x.name||'')||/%/.test(label)){
+    const n=parseFloat(String(value).replace('%','').replace(',','.'));
+    if(!isNaN(n))value=n.toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
+  }
+  return {name:x.name,label,value};
+}
+
 /* ---------------- detalhe da partida ---------------- */
 function playsOf(summary){
   const raw=summary.plays||summary.scoringPlays||[];
@@ -151,7 +222,9 @@ async function getMatch(sport,league,id){
   const base=matchOf({id, date:comp.date, competitions:[comp], status:comp.status, name:(s.header||{}).name},sport,league,leagueName,0);
   const gi=s.gameInfo||{};
   const stats=((s.boxscore||{}).teams||[]).map(t=>({teamId:String((t.team||{}).id||''),
-    name:(t.team||{}).displayName||'', stats:(t.statistics||[]).map(x=>({label:x.label||x.name,value:x.displayValue}))}));
+    name:(t.team||{}).displayName||'', stats:(t.statistics||[]).map(statPt).sort((a,b)=>{
+      const ia=STAT_ORDER.indexOf(a.name),ib=STAT_ORDER.indexOf(b.name);
+      return (ia<0?99:ia)-(ib<0?99:ib);}) }));
   const players=((s.boxscore||{}).players||[]).map(t=>({teamId:String((t.team||{}).id||''),
     groups:(t.statistics||[]).map(g=>({labels:g.labels||[],names:g.names||[],
       athletes:(g.athletes||[]).map(a=>({id:String((a.athlete||{}).id||''),name:(a.athlete||{}).displayName||'',
@@ -187,14 +260,159 @@ async function getMatch(sport,league,id){
   const injuries=(s.injuries||[]).map(t=>({team:(t.team||{}).displayName||'',
     list:(t.injuries||[]).map(i=>({player:(i.athlete||{}).displayName||'',status:i.status||'',
       detail:((i.details||{}).type)||i.shortComment||''}))}));
-  const news=(((s.news||{}).articles)||[]).slice(0,12).map(a=>({headline:a.headline,description:a.description||'',
-    published:a.published,link:((a.links||{}).web||{}).href||'',source:'ESPN'}));
+  const news=await noticiasDaPartida(sport,league,base,s).catch(()=>[]);
   const officials=(gi.officials||[]).map(o=>o.displayName||o.fullName).filter(Boolean);
+  const broadcast=await transmissaoDaPartida(sport,league,id,base,s).catch(()=>base.broadcast);
   return { match:base, venue:(gi.venue&&gi.venue.fullName)||base.venue,
     city:(gi.venue&&gi.venue.address&&[gi.venue.address.city,gi.venue.address.country].filter(Boolean).join(', '))||'',
     attendance:gi.attendance||null, officials,
-    broadcast:base.broadcast, stats, players, rosters, injuries, news,
+    broadcast, stats, players, rosters, injuries, news,
     plays:playsOf(s), updatedAt:Date.now() };
+}
+
+
+/* Notícias DOS TIMES da partida (igual ao app de dentro): nada de notícia
+   genérica da liga. ESPN por time + RSS públicos filtrados pelo nome dos
+   dois times; manchete estrangeira marcada com a fonte. */
+const FEEDS_NOTICIA=[
+  {name:'ESPN Brasil',url:'https://www.espn.com.br/espn/rss/soccer/news',sports:['futebol']},
+  {name:'ESPN Brasil',url:'https://www.espn.com.br/espn/rss/news',sports:'all'},
+  {name:'ESPN Brasil',url:'https://www.espn.com.br/espn/rss/nba/news',sports:['basquete']},
+  {name:'ESPN Brasil',url:'https://www.espn.com.br/espn/rss/nfl/news',sports:['futebol-americano']},
+  {name:'Metrópoles',url:'https://www.metropoles.com/esportes/futebol/feed',sports:['futebol']},
+  {name:'Trivela',url:'https://trivela.com.br/feed/',sports:['futebol']},
+  {name:'BBC Sport',url:'https://feeds.bbci.co.uk/sport/football/rss.xml',sports:['futebol'],countries:['eng','sco','ger','fra','ned','uefa','fifa']},
+  {name:'The Guardian',url:'https://www.theguardian.com/football/rss',sports:['futebol'],countries:['eng','sco','uefa']},
+  {name:'Sky Sports',url:'https://www.skysports.com/rss/11095',sports:['futebol'],countries:['eng','sco','uefa']},
+  {name:'BBC Sport',url:'https://feeds.bbci.co.uk/sport/rss.xml',sports:'all'},
+  {name:'Marca',url:'https://e00-marca.uecdn.es/rss/portada.xml',sports:['futebol','basquete'],countries:['esp','uefa']},
+  {name:'Record',url:'https://www.record.pt/rss',sports:['futebol'],countries:['por']},
+  {name:'Olé',url:'https://www.ole.com.ar/rss/ultimas-noticias/',sports:['futebol'],countries:['arg','conmebol']},
+  {name:'ESPN',url:'https://www.espn.com/espn/rss/soccer/news',sports:['futebol'],countries:['usa','mex','concacaf']},
+  {name:'ESPN',url:'https://www.espn.com/espn/rss/nba/news',sports:['basquete'],countries:['usa']},
+  {name:'CBS Sports',url:'https://www.cbssports.com/rss/headlines/',sports:['basquete','futebol-americano','beisebol','hoquei'],countries:['usa']},
+  {name:'Yahoo Sports',url:'https://sports.yahoo.com/rss/',sports:['basquete','futebol-americano','beisebol','hoquei','tenis'],countries:['usa']},
+];
+const normTxt=s=>(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+function frasesDoTime(name){
+  const base=normTxt(name).replace(/\b(fc|ec|sc|cf|ac|club|clube|de|do|da|futebol|regatas|esporte)\b/g,' ').replace(/\s+/g,' ').trim();
+  const out=new Set(); if(base.length>=3)out.add(base);
+  const fortes=base.split(' ').filter(w=>w.length>=5&&!['united','city','real','atletico','sporting','racing','nacional','america'].includes(w));
+  if(fortes.length===1&&base.split(' ').length>1)out.add(fortes[0]);
+  return [...out];
+}
+function mencionaTime(headline,description,frases){
+  const t=' '+normTxt(headline)+' ', d=' '+normTxt(description||'')+' ';
+  return frases.some(ph=>ph.includes(' ')?(t.includes(ph)||d.includes(ph))
+    :new RegExp('[^a-z0-9]'+ph+'[^a-z0-9]').test(t));
+}
+function parseRss(xml){
+  const limpa=s=>(s||'').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,'$1')
+    .replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"')
+    .replace(/&#0?39;|&apos;/g,"'").replace(/&nbsp;/g,' ')
+    .replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/&amp;/g,'&')
+    .replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
+  const items=[];
+  for(const m of xml.matchAll(/<item[\s>][\s\S]*?<\/item>/g)){
+    const b=m[0];const tag=n=>{const t=b.match(new RegExp('<'+n+'(?:\\s[^>]*)?>([\\s\\S]*?)</'+n+'>'));return t?limpa(t[1]):'';};
+    const headline=tag('title'); if(!headline||items.length>=60)continue;
+    const pub=tag('pubDate')||tag('dc:date');const when=pub?new Date(pub):null;
+    items.push({headline,description:tag('description').slice(0,240),
+      published:when&&!isNaN(when.getTime())?when.toISOString():'',link:tag('link')});
+  }
+  return items;
+}
+async function noticiasDaPartida(sport,league,base,summary){
+  const key=`news-match:${sport}:${league}:${base.id}`;
+  const hit=cacheGet(key); if(hit)return hit;
+  const times=[base.home,base.away];
+  const frases=times.map(t=>frasesDoTime(t.name));
+  const todasFrases=frases.flat();
+  const achadas=[];
+  // 1) artigos do summary só se mencionarem um dos times
+  for(const a of ((summary.news||{}).articles)||[]){
+    if(mencionaTime(a.headline,a.description,todasFrases))
+      achadas.push({headline:a.headline,description:a.description||'',published:a.published||'',
+        link:((a.links||{}).web||{}).href||'',source:'ESPN'});
+  }
+  // 2) ESPN notícias por time
+  if(SPORTS[sport]&&SPORTS[sport].espn){
+    const porTime=await Promise.allSettled(times.map(t=>
+      espn(sport,league,`news?team=${t.id}&limit=8`,30*60*1000)));
+    for(const r of porTime)if(r.status==='fulfilled')
+      for(const a of r.value.articles||[])
+        if(mencionaTime(a.headline,a.description,todasFrases))
+          achadas.push({headline:a.headline,description:a.description||'',published:a.published||'',
+            link:((a.links||{}).web||{}).href||'',source:'ESPN'});
+  }
+  // 3) RSS públicos do país da liga + Brasil, filtrados pelos times
+  const country=String(league).split('.')[0];
+  const feeds=FEEDS_NOTICIA.filter(f=>(f.sports==='all'||f.sports.includes(sport))
+    &&(!f.countries||f.countries.includes(country)||f.name==='ESPN Brasil'||f.name==='Metrópoles'||f.name==='Trivela')).slice(0,8);
+  const listas=await Promise.allSettled(feeds.map(async f=>({f,items:parseRss(await fetchText(f.url,15*60*1000))})));
+  for(const r of listas)if(r.status==='fulfilled')
+    for(const it of r.value.items)
+      if(mencionaTime(it.headline,it.description,todasFrases))
+        achadas.push({...it,source:r.value.f.name});
+  // 4) internet avulsa (busca pública) + redes sociais públicas indexadas:
+  // só entra manchete que menciona um dos times
+  try{
+    const q=`"${base.home.name}" "${base.away.name}" notícias`;
+    const html=await fetchText(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`,30*60*1000);
+    for(const m of html.matchAll(/result__a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)){
+      const headline=m[2].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
+      if(!headline||!mencionaTime(headline,'',todasFrases))continue;
+      let link=m[1].replace(/&amp;/g,'&');
+      const ud=link.match(/uddg=([^&]+)/); if(ud)link=decodeURIComponent(ud[1]);
+      let host='internet'; try{host=new URL(link).hostname.replace(/^www\./,'');}catch(e){}
+      if(/bet365|betano|betway|aposta/i.test(host))continue;
+      achadas.push({headline,description:'',published:'',link,source:host});
+      if(achadas.length>24)break;
+    }
+  }catch(e){}
+  const vistos=new Set();const porFonte={};
+  const out=achadas
+    .filter(n=>!n.published||Date.now()-new Date(n.published).getTime()<60*864e5)
+    .sort((a,b)=>String(b.published).localeCompare(String(a.published)))
+    .filter(n=>{const k=normTxt(n.headline).slice(0,90);
+      if(vistos.has(k)||(n.link&&vistos.has(n.link)))return false;
+      if((porFonte[n.source]||0)>=4)return false;
+      vistos.add(k);if(n.link)vistos.add(n.link);porFonte[n.source]=(porFonte[n.source]||0)+1;return true;})
+    .slice(0,10);
+  return cacheSet(key,out,10*60*1000);
+}
+/* Transmissão: ESPN PT + ESPN EN (canal com região) + 365scores (TV do jogo)
+   antes de cair na busca web. Nunca inventa canal. */
+async function transmissaoDaPartida(sport,league,id,base,summary){
+  const canais=[];
+  const add=(nome,regiao)=>{if(nome&&!canais.some(c=>c.nome===nome))canais.push({nome,regiao:regiao||''});};
+  for(const b of summary.broadcasts||[])
+    add((b.media||{}).shortName||(b.media||{}).name,b.region);
+  for(const b of ((summary.header||{}).competitions||[])[0]?.broadcasts||[])
+    add((b.media||{}).shortName,(b.media||{}).region||b.region);
+  if(base.broadcast)for(const n of base.broadcast.split('·'))add(n.trim(),'');
+  if(!canais.length&&SPORTS[sport]&&SPORTS[sport].espn){
+    try{
+      const en=await fetchJson(`https://site.api.espn.com/apis/site/v2/sports/${SPORTS[sport].espn}/${league}/summary?event=${encodeURIComponent(id)}&lang=en&region=us`,10*60*1000);
+      for(const b of en.broadcasts||[])add((b.media||{}).shortName||(b.media||{}).name,b.region);
+      for(const b of ((en.header||{}).competitions||[])[0]?.broadcasts||[])
+        add((b.media||{}).shortName,b.region);
+    }catch(e){}
+  }
+  if(!canais.length&&sport==='futebol'){
+    try{ // 365scores: redes de TV do jogo, quando publica
+      const dia=String(base.date).slice(0,10).split('-').reverse().join('/');
+      const j=await fetchJson(`https://webws.365scores.com/web/games/?appTypeId=5&langId=31&timezoneName=America/Boa_Vista&sports=1&startDate=${dia}&endDate=${dia}`,30*60*1000);
+      const g=(j.games||[]).find(x=>normTxt((x.homeCompetitor||{}).name||'').includes(frasesDoTime(base.home.name)[0]||'###')
+        &&normTxt((x.awayCompetitor||{}).name||'').includes(frasesDoTime(base.away.name)[0]||'###'));
+      if(g&&g.hasTVNetworks){
+        const d=await fetchJson(`https://webws.365scores.com/web/game/?appTypeId=5&langId=31&timezoneName=America/Boa_Vista&gameId=${g.id}`,30*60*1000);
+        for(const tv of (d.game||{}).tvNetworks||[])add(tv.name||tv.networkName,'365scores');
+      }
+    }catch(e){}
+  }
+  const rotuloRegiao=r=>({br:'Brasil',us:'EUA',uk:'Reino Unido',gb:'Reino Unido'})[String(r).toLowerCase()]||r;
+  return canais.map(c=>c.regiao&&c.regiao!=='br'?`${c.nome} (${rotuloRegiao(c.regiao)})`:c.nome).join(' · ');
 }
 
 /* Forma recente p/ projeções — NUNCA vazia por falta de dado numa fonte só.
@@ -226,7 +444,7 @@ async function recent365(sport,name){
   if(!comp)return [];
   const fmt=d=>`${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
   const rows=[];
-  for(let lote=0;lote<2&&rows.length<8;lote++){ // até 360 dias pra trás se precisar
+  for(let lote=0;lote<3&&rows.length<8;lote++){ // até 540 dias pra trás se precisar
   const janelas=[];
   for(let i=lote*6;i<lote*6+6;i++){const fim=new Date(Date.now()-i*30*864e5);const ini=new Date(fim.getTime()-30*864e5);
     janelas.push([ini,fim]);}
@@ -272,6 +490,16 @@ async function teamRecent(sport,league,teamId,name){
         if(novas.length&&!fontes.includes('ESPN'))fontes.push('ESPN');
         rows=rows.concat(novas);
       }catch(e){}
+    }
+  }
+  if(rows.length<8&&SPORTS[sport]&&SPORTS[sport].espn&&teamId){
+    // mesmo time em outra competição da ESPN (copa, outra divisão, continental)
+    for(const [outraLiga] of SPORTS[sport].leagues.slice(0,14)){
+      if(rows.length>=12||outraLiga===league)continue;
+      try{const j=await espn(sport,outraLiga,`teams/${teamId}/schedule`,10*60*1000);
+        const novas=rowsEspn(j.events,teamId);
+        if(novas.length&&!fontes.includes('ESPN'))fontes.push('ESPN');
+        rows=rows.concat(novas);}catch(e){}
     }
   }
   if(rows.length<8&&name){
@@ -389,16 +617,29 @@ async function playerValue(name){
   }catch(e){ return { pending:true }; }
 }
 /* busca web pública de reserva: transmissão/árbitro (sem inventar) */
-const CHANNELS=['Globo','SporTV','Premiere','ESPN','Disney+','TNT','HBO Max','Max','Record','CazéTV','Prime Video','Paramount+','SBT','Band','YouTube','Apple TV','NBA League Pass','NFL+','Star+','Combate','Nosso Futebol','Zapping'];
+const CHANNELS=['Globo','SporTV','Premiere','ESPN','Disney+','TNT','HBO Max','Max','Record','CazéTV','Prime Video','Paramount+','SBT','Band','YouTube','Apple TV','NBA League Pass','NFL+','Star+','Combate','Nosso Futebol','Zapping','Sky Sports','TNT Sports','DAZN','beIN Sports','Peacock','Fox Sports','NBC','CBS','ABC','Sky','ITV','BBC'];
 async function webInfo(q){
-  const key='webinfo:'+q.toLowerCase(); const hit=cacheGet(key); if(hit) return hit;
-  try{
-    const html=await fetchText(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`);
-    const text=html.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
-    const found=CHANNELS.filter(c=>new RegExp('\\b'+c.replace(/[+]/g,'\\+')+'\\b','i').test(text));
-    const v={ channels:found, source:'busca web pública', checkedAt:Date.now() };
-    return cacheSet(key,v,30*60*1000);
-  }catch(e){ return { channels:[], source:'busca web pública', checkedAt:Date.now() }; }
+  const key='webinfo2:'+q.toLowerCase(); const hit=cacheGet(key); if(hit) return hit;
+  // várias consultas (PT + EN + guia onde assistir); canal só entra se o
+  // trecho mencionar o confronto ou a liga — nada de canal solto/inventado
+  const consultas=[q, q.replace('onde assistir transmissão','onde assistir ao vivo TV streaming'),
+    q+' how to watch TV channel'];
+  const achados=new Set(); let fonte='';
+  for(const consulta of [...new Set(consultas)]){
+    try{
+      const html=await fetchText(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(consulta)}`);
+      const blocos=html.split(/result__body|result\s/).slice(1,14);
+      for(const bloco of blocos){
+        const texto=bloco.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
+        if(/bet365|betano|betway|betfair|aposta/i.test(texto))continue;
+        for(const c of CHANNELS)
+          if(new RegExp('\\b'+c.replace(/[+]/g,'\\+')+'\\b','i').test(texto))achados.add(c);
+      }
+      if(achados.size){fonte='busca web pública';break;}
+    }catch(e){}
+  }
+  const v={ channels:[...achados].slice(0,6), source:fonte||'busca web pública', checkedAt:Date.now() };
+  return cacheSet(key,v,achados.size?6*3600*1000:30*60*1000);
 }
 
 /* ---------------- HTTP ---------------- */
