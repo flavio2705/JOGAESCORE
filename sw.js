@@ -1,9 +1,9 @@
 /* JogaêScore SW v4 — rede primeiro pra casca (app.js/style.css/html),
    cache só como reserva offline. Dado ao vivo nunca cacheado.
    Bumpar a versão do CACHE a cada publicação que mexe na casca. */
-const CACHE='jogaescore-v33';
+const CACHE='jogaescore-v34';
 self.addEventListener('install',e=>{self.skipWaiting();
-  e.waitUntil(caches.open(CACHE).then(c=>c.addAll(['index.html','style.css?v=33','app.js?v=33','icon-192.png','icon-512.png'])).catch(()=>{}));});
+  e.waitUntil(caches.open(CACHE).then(c=>c.addAll(['index.html','style.css?v=34','app.js?v=34','icon-192.png','icon-512.png'])).catch(()=>{}));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>
   Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch',e=>{

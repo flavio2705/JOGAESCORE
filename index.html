@@ -15,7 +15,7 @@
   // pro botão "Baixar o app" disparar quando o Flávio tocar.
   window.__jsInstallPrompt=null;
   addEventListener('beforeinstallprompt',e=>{e.preventDefault();window.__jsInstallPrompt=e;
-    const b=document.getElementById('instalar-wrap');if(b&&!matchMedia('(display-mode: standalone)').matches&&sessionStorage.getItem('instalar-fechado')!=='1')b.hidden=false;});
+    const b=document.getElementById('btn-instalar');if(b&&!matchMedia('(display-mode: standalone)').matches&&navigator.standalone!==true)b.hidden=false;});
 </script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -23,7 +23,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,500;0,600;0,700;0,800;1,700;1,800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=33">
+<link rel="stylesheet" href="style.css?v=34">
 </head>
 <body>
 <div id="splash" aria-hidden="true">
@@ -99,10 +99,11 @@ html.splash-ativa .logo{visibility:hidden}
     <span class="logo-nome">Jogaê<strong>Score</strong><i>.</i></span>
   </div>
   <div class="topo-acoes">
-    <span class="ao-vivo-topo" hidden title="Há jogo ao vivo"><i></i><span class="ao-vivo-txt">AO VIVO</span></span><span id="atualizado" class="atualizado"></span>
+    <span id="atualizado" class="atualizado"></span>
+    <button id="btn-instalar" class="icone-btn topo-baixar" title="Baixar app" aria-label="Baixar app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0 4.5-4.5M12 15 7.5 10.5M5 20h14"/></svg></button>
     <button id="btn-sino" class="icone-btn" title="Avisos de gol" aria-label="Avisos de gol">🔕</button>
-    <button id="btn-conta" class="conta-btn">👤 Entrar</button>
-    <button id="btn-premium" class="premium-btn">👑 Premium</button><button id="btn-atualizar" class="icone-btn" title="Atualizar" aria-label="Atualizar">↻</button>
+    <button id="btn-conta" class="icone-btn topo-conta" title="Entrar" aria-label="Entrar"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8" r="4.2"/><path d="M4.5 20.2c1.2-4 4-6 7.5-6s6.3 2 7.5 6Z"/></svg></button>
+    <button id="btn-premium" class="premium-btn" title="Premium" aria-label="Premium"><svg class="premium-anim" viewBox="0 0 48 48" aria-hidden="true"><line class="pa-chao" x1="5" y1="41" x2="43" y2="41"/><g class="pa-gol"><path d="M31 41V15h12v26"/><path class="pa-rede" d="M35 15v26M39 15v26M31 21h12M31 27h12M31 33h12"/></g><g class="pa-bola"><circle cx="0" cy="0" r="5.2"/><path d="M-2.2-1.2 0-3l2.2 1.8-.8 2.7h-2.8Z"/><path d="M0-5.2V-3M5-1.6 2.2-1.2M3.2 4.1 1.4 1.5M-3.2 4.1-1.4 1.5M-5-1.6l2.8.4"/></g><g class="pa-coroa"><path d="M10 34 8 17l8.5 7L24 12l7.5 12L40 17l-2 17Z"/><path d="M10 38h28"/><circle class="pa-gema-r" cx="8" cy="15" r="2.4"/><circle class="pa-gema-v" cx="24" cy="10" r="2.6"/><circle class="pa-gema-a" cx="40" cy="15" r="2.4"/><circle class="pa-gema-r" cx="16" cy="36.5" r="1.7"/><circle class="pa-gema-b" cx="24" cy="36.5" r="1.7"/><circle class="pa-gema-a" cx="32" cy="36.5" r="1.7"/></g><g class="pa-brilhos"><path d="M7 8v6M4 11h6M41 6v6M38 9h6M43 27v5M40.5 29.5h5"/></g></svg></button><button id="btn-atualizar" class="icone-btn" title="Atualizar" aria-label="Atualizar">↻</button>
   </div>
 </header>
 <nav id="esportes" aria-label="Esportes"></nav>
@@ -112,13 +113,9 @@ html.splash-ativa .logo{visibility:hidden}
   <button data-aba="meus">★ Meus times</button>
   <button data-aba="busca">Buscar time</button>
 </nav>
-<div id="instalar-wrap" hidden>
-  <button id="btn-instalar" aria-label="Baixar app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0 4.5-4.5M12 15 7.5 10.5M5 20h14"/></svg>Baixar app</button>
-  <button id="btn-instalar-x" aria-label="Fechar">✕</button>
-</div>
 <main id="app"><div class="carregando">Carregando…</div></main>
 <div id="toast" hidden></div>
 <div id="modal" hidden></div>
-<script src="app.js?v=33"></script>
+<script src="app.js?v=34"></script>
 </body>
 </html>

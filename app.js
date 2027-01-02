@@ -21,12 +21,6 @@ let objetivos=store.get('objetivos',{}); // matchId -> [{rotulo,alvo,escopo}]
 let recolhidos=store.get('recolhidos',{});
 let avisos=store.get('avisos',false);
 let cacheCliente={}; let ultimaAtualizacao=Date.now();
-/* Ponto vermelho do topo: só aparece (rotulado AO VIVO) quando há jogo
-   ao vivo conhecido; sem jogo ao vivo, some — nada de pontinho solto. */
-function atualizarPontoAoVivo(tem){
-  const el=document.querySelector('.ao-vivo-topo');
-  if(el)el.hidden=!tem;
-}
 function relogioAtualizado(){const el=$('#atualizado');if(!el)return;
   const s=Math.max(0,Math.round((Date.now()-ultimaAtualizacao)/1000));
   el.textContent='atualizado há '+(s<60?s+'s':Math.round(s/60)+'min');}
@@ -400,13 +394,17 @@ function renderTopo(){
   document.querySelectorAll('#abas button').forEach(b=>b.classList.toggle('ativo',S.aba===b.dataset.aba));
   $('#btn-sino').textContent=avisos?'🔔':'🔕';
   $('#btn-premium').classList.toggle('ativo',premium);
-  const estreito=window.innerWidth<=560; // rótulo curto pra o topo não estourar
-  $('#btn-premium').textContent=!contaAtual?'👑 Premium'
-    :contaAtual.plano==='teste'?'👑 Premium · '+contaAtual.diasRestantes+'d'+(estreito?'':' grátis')
-    :contaAtual.plano==='premium'?'👑 Premium'+(estreito?'':' ativo')
-    :'👑 Premium'+(estreito?'':' R$ 5,99');
+  /* Topo aprovado: Premium é só o quadrinho com a coroa animada;
+     o estado (teste/ativo/preço) fica no title/aria, sem texto. */
+  const rotuloPremium=!contaAtual?'Premium'
+    :contaAtual.plano==='teste'?'Premium grátis · faltam '+contaAtual.diasRestantes+' dias'
+    :contaAtual.plano==='premium'?'Premium ativo':'Premium · R$ 5,99/mês';
+  $('#btn-premium').title=rotuloPremium;
+  $('#btn-premium').setAttribute('aria-label',rotuloPremium);
   const bc=$('#btn-conta');
-  if(bc)bc.textContent=contaAtual?'👤 '+(contaAtual.nome?contaAtual.nome.split(' ')[0]:'Conta'):'👤 Entrar';
+  if(bc){bc.classList.toggle('logado',!!contaAtual);
+    bc.title=contaAtual?'Minha conta':'Entrar';
+    bc.setAttribute('aria-label',contaAtual?'Minha conta':'Entrar');}
 }
 $('#esportes').addEventListener('click',e=>{const b=e.target.closest('[data-esporte]');if(!b)return;
   /* já tá na lista desse esporte: não redesenha nem empilha histórico */
@@ -424,18 +422,17 @@ $('#btn-premium').addEventListener('click',abrirPremium);
 $('#btn-atualizar').addEventListener('click',()=>{ultimaAtualizacao=Date.now();render(false);});
 /* ---------- baixar o app (igual Torre) ---------- */
 (function(){
-  const wrap=$('#instalar-wrap');if(!wrap)return;
+  const btn=$('#btn-instalar');if(!btn)return;
   const instalado=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
-  const mostrar=()=>{wrap.hidden=instalado()||sessionStorage.getItem('instalar-fechado')==='1';};
+  const mostrar=()=>{btn.hidden=instalado();};
   mostrar();
   addEventListener('beforeinstallprompt',e=>{e.preventDefault();window.__jsInstallPrompt=e;mostrar();});
-  addEventListener('appinstalled',()=>{window.__jsInstallPrompt=null;wrap.hidden=true;
+  addEventListener('appinstalled',()=>{window.__jsInstallPrompt=null;btn.hidden=true;
     toast('Pronto! O JogaêScore tá na tua tela inicial 🎉');});
-  $('#btn-instalar-x').addEventListener('click',()=>{sessionStorage.setItem('instalar-fechado','1');wrap.hidden=true;});
-  $('#btn-instalar').addEventListener('click',async()=>{
+  btn.addEventListener('click',async()=>{
     const p=window.__jsInstallPrompt;
     if(p){p.prompt();const c=await p.userChoice.catch(()=>null);window.__jsInstallPrompt=null;
-      if(c&&c.outcome==='accepted')wrap.hidden=true;return;}
+      if(c&&c.outcome==='accepted')btn.hidden=true;return;}
     const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
     toast(ios?'No iPhone: toca em Compartilhar (quadradinho com setinha) e depois em "Adicionar à Tela de Início" 📲'
       :'Toca no menu do navegador (⋮) e escolhe "Instalar app" ou "Adicionar à tela inicial" 📲');
@@ -741,7 +738,6 @@ async function telaJogos(){
 }
 function pintarLista(matches,chave,filtro){
   const el=$('#lista-jogos');if(!el)return;
-  atualizarPontoAoVivo(matches.some(m=>m.state==='in'));
   let lista=matches;
   if(filtro==='aovivo')lista=matches.filter(m=>m.state==='in');
   if(filtro==='porhora')lista=[...matches].sort((a,b)=>new Date(a.date)-new Date(b.date));
@@ -1001,7 +997,6 @@ async function telaPartida(){
 function desenharPartida(){
   if(S.view!=='partida'||!partidaAtual)return; // nunca por cima de outra tela
   const d=partidaAtual,m=d.match;const vivo=m.state==='in',fim=m.state==='post';
-  atualizarPontoAoVivo(vivo);
   if(!['aovivo','analise','escalacao','confronto','noticias'].includes(S.matchTab))S.matchTab='aovivo';
   const tabs=[['aovivo','Ao vivo'],['analise','Análise'],['escalacao','Escalações'],['confronto','Confronto'],['noticias','Notícias']];
   const ancora=capturarAncora();

@@ -1282,3 +1282,79 @@ table.tabela td.time button{text-align:left}
 .cartao-lances .lances-lista{margin-top:0}
 .bloco-cab .lances-filtros{margin-left:auto}
 .cartao-telinha .telinha-baixo{padding-bottom:4px}
+
+/* ================= v34: topo aprovado (prévia da coroa) =================
+   baixar app · sino · bonequinho · quadrinho Premium só com a coroa
+   animada (chute no gol -> gol -> bola vira coroa, em loop).
+   Sem "AO VIVO" no topo e sem nome do usuário. */
+.topo-acoes{gap:6px}
+.topo-baixar,.topo-conta{display:grid;place-items:center;flex:none}
+.topo-baixar{color:var(--verde)}
+.topo-baixar svg{width:19px;height:19px}
+.topo-baixar[hidden]{display:none!important}
+.topo-conta{color:#3b82f6}
+.topo-conta svg{width:20px;height:20px}
+.topo-conta.logado{color:#60a5fa;box-shadow:inset 0 0 0 1.5px rgba(59,130,246,.55)}
+.premium-btn{width:40px;height:40px;flex:none;padding:0;border-radius:12px;
+  background:linear-gradient(160deg,#fbbf24,#f59e0b 60%,#d97706);
+  border:1.5px solid #fcd34d;color:#92400e;display:grid;place-items:center;
+  overflow:hidden;box-shadow:0 4px 14px rgba(245,158,11,.35)}
+.premium-btn.ativo{outline:none;box-shadow:0 4px 16px rgba(245,158,11,.55),inset 0 0 0 1.5px #fff3}
+.premium-btn:active{transform:scale(.95)}
+.premium-anim{width:36px;height:36px;display:block}
+.pa-chao{stroke:#92400e;stroke-width:2;stroke-linecap:round;opacity:.65}
+.pa-gol{fill:none;stroke:#fff;stroke-width:3;filter:drop-shadow(0 0 1px rgba(146,64,14,.8));stroke-linejoin:round;
+  animation:pa-gol 4s ease-in-out infinite}
+.pa-gol .pa-rede{stroke:rgba(255,255,255,.75);stroke-width:1.3}
+.pa-bola{fill:#fff;stroke:#111827;stroke-width:1.4;stroke-linejoin:round;
+  animation:pa-bola 4s ease-in-out infinite}
+.pa-bola path{fill:none;stroke:#111827;stroke-width:1}
+.pa-bola path:first-of-type{fill:#111827}
+.pa-coroa{fill:#fde047;stroke:#92400e;stroke-width:2;stroke-linejoin:round;
+  transform-origin:24px 26px;animation:pa-coroa 4s ease-in-out infinite}
+.pa-coroa circle{stroke:#92400e;stroke-width:1.2}
+.pa-gema-r{fill:#ef4444}.pa-gema-v{fill:#22c55e}
+.pa-gema-a{fill:#3b82f6}.pa-gema-b{fill:#fff}
+.pa-brilhos{fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;
+  animation:pa-brilhos 4s ease-in-out infinite}
+/* 0-30% chute: bola sai da esquerda e entra no gol da direita;
+   30-45% gol: rede balança e bola some; 45-85% coroa brilha;
+   85-100% desfaz e recomeça */
+@keyframes pa-bola{
+  0%{transform:translate(9px,35px) rotate(0deg);opacity:0}
+  6%{opacity:1}
+  18%{transform:translate(20px,22px) rotate(160deg);opacity:1}
+  30%{transform:translate(36px,25px) rotate(320deg);opacity:1}
+  38%{transform:translate(38px,27px) rotate(360deg) scale(.82);opacity:1}
+  46%,100%{transform:translate(38px,27px) rotate(360deg) scale(.4);opacity:0}}
+@keyframes pa-gol{
+  0%,8%{opacity:0;transform:translateX(3px)}
+  16%,42%{opacity:1;transform:none}
+  34%{transform:translateX(1.2px)}
+  38%{transform:translateX(-.8px)}
+  52%,100%{opacity:0}}
+@keyframes pa-coroa{
+  0%,42%{opacity:0;transform:scale(.35) translateY(8px)}
+  55%{opacity:1;transform:scale(1.12)}
+  63%,84%{opacity:1;transform:scale(1)}
+  74%{transform:scale(1.05)}
+  94%,100%{opacity:0;transform:scale(.6) translateY(-4px)}}
+@keyframes pa-brilhos{
+  0%,52%{opacity:0}
+  62%,82%{opacity:1}
+  70%{opacity:.35}
+  90%,100%{opacity:0}}
+@media(max-width:560px){
+  .topo-acoes{gap:5px}
+  .premium-btn{width:38px;height:38px;border-radius:11px}
+  .premium-anim{width:34px;height:34px}
+}
+@media(max-width:400px){
+  .topo-acoes{gap:4px}
+  .premium-btn{width:36px;height:36px}
+  .premium-anim{width:32px;height:32px}
+}
+@media(prefers-reduced-motion:reduce){
+  .pa-bola,.pa-gol,.pa-brilhos{display:none}
+  .pa-coroa{animation:none;opacity:1;transform:none}
+}
