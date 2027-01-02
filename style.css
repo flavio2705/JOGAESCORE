@@ -1259,3 +1259,11 @@ table.tabela td.time button{text-align:left}
 .lance .placar-momento{white-space:nowrap}
 .info-foto{height:144px;overflow:hidden;border-radius:16px}
 .info-foto img{height:100%}
+
+/* ================= v28: tempo da lista abreviado, sem sobrepor ================= */
+/* "● 3ºQ" em cima, "6:49" embaixo, centrado na coluna de 64px —
+   nunca invade escudo/nome (antes o texto inteiro vazava por cima). */
+.jogo .quando{min-width:0;overflow:hidden}
+.jogo .quando .vivo{display:block;white-space:normal}
+.jogo .quando [data-relogio]{display:block;white-space:pre-line;
+  line-height:1.35;font-size:12px;font-weight:800;letter-spacing:.01em}

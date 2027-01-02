@@ -52,7 +52,7 @@ function rotuloPeriodoCurto(sport,period){
   if(sport==='hoquei')return n<=3?n+'ºP':'OT';
   if(sport==='beisebol')return n+'ª';
   if(sport==='tenis'||sport==='volei')return n+'º set';
-  if(sport==='futebol'&&n>4)return 'Pên.';
+  if(sport==='futebol')return n<=2?n+'ºT':n<=4?'Prorr.':'Pên.';
   return n+'ºT';
 }
 /* segundos do relógio da fonte: "6:36", "19.7", "67'", "45'+2'" */
@@ -124,6 +124,37 @@ function tempoJogo(m){
   }
   const rel=relogioLocal(m)||(segDoRelogio(m.clock)!=null?fmtRelogio(segDoRelogio(m.clock)):m.clock);
   return [per,rel].filter(Boolean).join(' · ')||m.statusText||'Ao vivo';
+}
+/* Lista: período abreviado em duas linhas centradas na coluna do
+   tempo ("● 3ºQ" / "6:49", "● 2ºT" / "67'") — o texto inteiro
+   ("3º quarto · 6:49") não cabia nos 64px e sobrepunha os escudos.
+   Placar e telinha seguem com o período por extenso, onde há espaço. */
+function tempoJogoCurto(m){
+  if(!m||m.state!=='in')return '';
+  if(/intervalo|halftime|\bINT\b/i.test(m.statusText||''))return 'Intervalo';
+  const per=rotuloPeriodoCurto(m.sport,m.period);
+  if(m.sport==='tenis'||m.sport==='volei'){
+    const sets=(m.home&&m.home.sets)||[];
+    const atual=m.period&&sets[m.period-1]!=null
+      ?sets[m.period-1]+'×'+(((m.away||{}).sets||[])[m.period-1]??''):'' ;
+    return '● '+[per,atual||m.clock].filter(Boolean).join('\n');
+  }
+  if(m.sport==='beisebol'){
+    const st=String(m.statusText||'');
+    const metade=/top|alta/i.test(st)?'alta':/bot|baixa/i.test(st)?'baixa':'';
+    return '● '+([per,metade].filter(Boolean).join('\n')||'Ao vivo');
+  }
+  let rel;
+  if(['futebol','handebol','rugby'].includes(m.sport)){
+    const acrescimo=String(m.clock||'').match(/^(\d+)'?\+(\d+)/);
+    const local=relogioLocal(m);
+    const seg=segDoRelogio(m.clock);
+    const min=local?parseInt(local):(seg!=null?Math.floor(seg/60):null);
+    rel=acrescimo?acrescimo[1]+'+'+acrescimo[2]+"'":(min!=null?min+"'":m.clock);
+  }else{
+    rel=relogioLocal(m)||(segDoRelogio(m.clock)!=null?fmtRelogio(segDoRelogio(m.clock)):m.clock);
+  }
+  return '● '+([per,rel].filter(Boolean).join('\n')||m.statusText||'Ao vivo');
 }
 /* anda o relógio na tela a cada 250ms mexendo só no texto — sem
    redesenhar nada (redesenho era o tremor) */
@@ -622,7 +653,7 @@ function cartaoJogo(m){
   const fim=m.state==='post', vivo=m.state==='in';
   const hv=fim&&m.home.score>m.away.score, av=fim&&m.away.score>m.home.score;
   const diaJogo=new Date(m.date).toLocaleDateString('en-CA',{timeZone:'America/Boa_Vista'});
-  const quando=vivo?`<span class="vivo">● <span data-relogio="${esc(m.id)}">${esc(tempoJogo(m))}</span></span>`
+  const quando=vivo?`<span class="vivo"><span data-relogio="${esc(m.id)}">${esc(tempoJogoCurto(m))}</span></span>`
     :fim?'Encerrado'
     :diaJogo===hoje()?hora(m.date)
     :`<span class="quando-data">${new Date(m.date).toLocaleDateString('pt-BR',{timeZone:'America/Boa_Vista',weekday:'short',day:'2-digit',month:'2-digit'})}</span><span class="quando-hora">${hora(m.date)}</span>`;
@@ -679,7 +710,7 @@ async function atualizarJogos(){
     else for(const m of lista)if(m.state==='in'){
       ancorarRelogio(m);
       const r=el.querySelector(`[data-relogio="${CSS.escape(String(m.id))}"]`);
-      if(r)r.textContent=tempoJogo(m);}
+      if(r)r.textContent=tempoJogoCurto(m);}
     (cacheCliente.listas=cacheCliente.listas||{})[chave]=html;
   }catch(e){
     if(el.isConnected&&!(cacheCliente.listas||{})[chave])el.innerHTML='<div class="vazio">Não consegui carregar os jogos. Tentando de novo…</div>';
