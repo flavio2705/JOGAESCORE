@@ -1048,6 +1048,302 @@ function situacaoFA(summary,base){
       jogadas:plays.length, corridas, passes,
       jardas:plays.reduce((s2,p)=>s2+(p.statYardage||0),0)} };
 }
+
+/* ===== nada em branco (pedido 02/01): lances, destaques e estatísticas
+   preenchidos em partida passada, ao vivo ou prevista, buscando em todo
+   canto — Sofascore (estatísticas + ponto a ponto do tênis) e, onde não
+   houver lance a lance, montado com o que existe (sets/parciais, placar,
+   forma recente, contexto), sem inventar dado. ===== */
+const STAT_SOFA_PT={aces:'Aces',doubleFaults:'Duplas faltas',
+  firstServeAccuracy:'Primeiro saque',secondServeAccuracy:'Segundo saque',
+  firstServePointsAccuracy:'Pontos no 1º saque',secondServePointsAccuracy:'Pontos no 2º saque',
+  serviceGamesTotal:'Games de saque',breakPointsSaved:'Break points salvos',
+  breakPointsConverted:'Break points convertidos',pointsTotal:'Pontos totais',
+  servicePointsScored:'Pontos de saque vencidos',receiverPointsScored:'Pontos de devolução vencidos',
+  maxPointsInRow:'Maior sequência de pontos',maxGamesInRow:'Maior sequência de games',
+  points:'Pontos',blocks:'Bloqueios',errors:'Erros',attackPoints:'Pontos de ataque',
+  servePoints:'Pontos de saque',reception:'Recepção',digs:'Defesas',sets:'Levantamentos',
+  goals:'Gols',shots:'Chutes',saves:'Defesas do goleiro',assists:'Assistências',
+  turnovers:'Perdas de bola',steals:'Roubos de bola',fouls:'Faltas',
+  twoPointers:'Bolas de 2',threePointers:'Bolas de 3',freeThrows:'Lances livres'};
+async function eventoSofascore(sport,base){
+  if(!['tenis','handebol','volei'].includes(sport))return null;
+  const UA_DESKTOP={'User-Agent':'Mozilla/5.0'};
+  const tokens=n=>normNome(nomeLimpoBusca(n)).split(' ').filter(w=>w.length>=4);
+  const tokCasa=tokens(base.home.name),tokFora=tokens(base.away.name);
+  const casaCom=n=>tokCasa.some(w=>normNome(n).includes(w));
+  const foraCom=n=>tokFora.some(w=>normNome(n).includes(w));
+  for(const e of (await timesSofascore(sport,base.home.name)).slice(0,3)){
+    const [ult,prox]=await Promise.all(['last','next'].map(dir=>fetchJson(
+      `https://www.sofascore.com/api/v1/team/${e.id}/events/${dir}/0`,
+      base.state==='in'?30000:10*60*1000,4500,UA_DESKTOP).catch(()=>({events:[]})))); 
+    const evs=[...(ult.events||[]),...(prox.events||[])];
+    const alvo=evs.filter(ev=>{
+      const hn=(ev.homeTeam||{}).name||'',an=(ev.awayTeam||{}).name||'';
+      const direto=casaCom(hn)&&foraCom(an),invertido=casaCom(an)&&foraCom(hn);
+      if(!direto&&!invertido)return false;
+      const dif=Math.abs(ev.startTimestamp*1000-new Date(base.date).getTime());
+      if(dif<4*864e5)return true;
+      /* data divergente entre fontes: placar dos sets idêntico confirma */
+      const setsBase=(base.home.sets||[]).filter(v=>v!=null);
+      if(setsBase.length){
+        const hs=ev.homeScore||{},as=ev.awayScore||{};
+        const periodos=[1,2,3,4,5].map(i=>[hs['period'+i],as['period'+i]])
+          .filter(x=>x[0]!=null&&x[1]!=null);
+        if(periodos.length===setsBase.length)
+          return periodos.every((x,i)=>direto
+            ?x[0]===setsBase[i]&&x[1]===(base.away.sets||[])[i]
+            :x[1]===setsBase[i]&&x[0]===(base.away.sets||[])[i]);
+      }
+      return false;
+    }).sort((a,b)=>Math.abs(a.startTimestamp*1000-new Date(base.date).getTime())
+      -Math.abs(b.startTimestamp*1000-new Date(base.date).getTime()))[0];
+    if(alvo)return {ev:alvo,invertido:casaCom((alvo.awayTeam||{}).name||'')};
+  }
+  return null;
+}
+async function dadosSofascore(sport,base){
+  const achado=await eventoSofascore(sport,base).catch(()=>null);
+  if(!achado)return null;
+  const {ev,invertido}=achado;
+  const UA_DESKTOP={'User-Agent':'Mozilla/5.0'};
+  const ttl=base.state==='in'?30000:3600*1000;
+  const [st,pbp]=await Promise.all([
+    fetchJson(`https://www.sofascore.com/api/v1/event/${ev.id}/statistics`,ttl,4500,UA_DESKTOP).catch(()=>null),
+    sport==='tenis'?fetchJson(`https://www.sofascore.com/api/v1/event/${ev.id}/point-by-point`,ttl,4500,UA_DESKTOP).catch(()=>null):null]);
+  let stats=[];
+  const tudo=((st&&st.statistics)||[]).find(x=>x.period==='ALL')||((st&&st.statistics)||[])[0];
+  if(tudo){
+    const itens=[];
+    for(const g of tudo.groups||[])for(const it of g.statisticsItems||[]){
+      const pct=v=>{const m=String(v).match(/\((\d+)%\)/);return m?m[1]+'%':String(v);};
+      const casa=pct(invertido?it.away:it.home),fora=pct(invertido?it.home:it.away);
+      if(casa==null||fora==null||casa==='null'||fora==='null')continue;
+      itens.push({label:STAT_SOFA_PT[it.key]||it.name,casa,fora});
+    }
+    if(itens.length)stats=[
+      {teamId:String(base.home.id),stats:itens.map(i=>({label:i.label,value:i.casa}))},
+      {teamId:String(base.away.id),stats:itens.map(i=>({label:i.label,value:i.fora}))}];
+  }
+  let plays=[];
+  if(pbp&&pbp.pointByPoint){
+    /* ponto a ponto -> um lance por game: quem venceu e o placar do set */
+    for(const set of pbp.pointByPoint){
+      let gh=0,ga=0;
+      const games=(set.games||[]).slice().sort((a,b)=>a.game-b.game);
+      for(const game of games){
+        const sc=game.score||{};
+        const venceuCasa=invertido?sc.scoring===2:sc.scoring===1;
+        const casaGames=invertido?sc.awayScore:sc.homeScore;
+        const foraGames=invertido?sc.homeScore:sc.awayScore;
+        if(casaGames==null||foraGames==null)continue;
+        const setsAntesH=plays.filter(x=>x._setWin==='home').length;
+        plays.push({id:`sofa-s${set.set}g${game.game}`,period:set.set,
+          clock:casaGames+'×'+foraGames,
+          text:`${venceuCasa?base.home.name:base.away.name} vence o game ${game.game} do ${set.set}º set (${casaGames}×${foraGames})`,
+          type:'Game',scoring:true,homeScore:null,awayScore:null,
+          teamId:venceuCasa?String(base.home.id):String(base.away.id),
+          player:venceuCasa?base.home.name:base.away.name,playerId:'',x:null,y:null});
+      }
+      /* fecha o set com o placar final dele */
+      const ultimo=games[games.length-1];
+      if(ultimo&&ultimo.score){
+        const ch=invertido?ultimo.score.awayScore:ultimo.score.homeScore;
+        const ca=invertido?ultimo.score.homeScore:ultimo.score.awayScore;
+        if(ch!=null&&ca!=null&&(ch>=6||ca>=6)&&Math.abs(ch-ca)>=1)
+          plays.push({id:`sofa-set${set.set}`,period:set.set,clock:ch+'×'+ca,
+            text:`${base.home.name} ${ch} × ${ca} ${base.away.name}`,
+            type:(achada.state==='in'&&i===sets.filter(x=>x.home!=null).length-1)?'Parcial do set':'Fim do set',scoring:true,homeScore:null,awayScore:null,
+            teamId:ch>ca?String(base.home.id):String(base.away.id),
+            player:'',playerId:'',x:null,y:null,_setWin:ch>ca?'home':'away'});
+      }
+    }
+    /* placar de sets acumulado nos lances de fim de set */
+    let sh=0,sa=0;
+    for(const pl of plays)if(pl._setWin){if(pl._setWin==='home')sh++;else sa++;
+      pl.homeScore=sh;pl.awayScore=sa;delete pl._setWin;}
+    plays=plays.reverse();
+  }
+  return {stats,plays};
+}
+function parciaisDe(d){
+  const m=d.match;
+  let sets=(d.sets||[]).filter(x=>x&&x.home!=null&&x.away!=null&&!/atual|sets/i.test(x.nome||''));
+  if(!sets.length&&(m.home.sets||[]).length)
+    sets=m.home.sets.map((v,i)=>({nome:(i+1)+'º '+(m.sport==='tenis'||m.sport==='volei'?'set':'período'),
+      home:v,away:(m.away.sets||[])[i]})).filter(x=>x.home!=null&&x.away!=null);
+  return sets;
+}
+async function preencherBlocos(d){
+  const m=d.match;if(!m)return d;
+  const sets=parciaisDe(d);
+  const unidade={tenis:'Games',volei:'Pontos',handebol:'Gols',futebol:'Gols',rugby:'Pontos'}[m.sport]||'Pontos';
+  const nomeParcial=m.sport==='tenis'||m.sport==='volei'?'set':m.sport==='futebol'||m.sport==='rugby'||m.sport==='handebol'?'tempo':'período';
+  /* ---- lances nunca vazios ---- */
+  if(!(d.plays||[]).length){
+    if(sets.length&&(m.state!=='pre')){
+      let accH=0,accA=0;
+      d.plays=sets.map((st,i)=>{
+        const acumula=!['tenis','volei'].includes(m.sport);
+        if(acumula){accH+=Number(st.home)||0;accA+=Number(st.away)||0;}
+        const vencH=sets.slice(0,i+1).filter(x=>x.home>x.away).length;
+        const vencA=sets.slice(0,i+1).filter(x=>x.away>x.home).length;
+        return {id:'parcial-'+i,period:i+1,clock:st.home+'×'+st.away,
+          text:`${m.home.name} ${st.home} × ${st.away} ${m.away.name}`,
+          type:(m.state==='in'&&i===sets.length-1?'Parcial do ':'Fim do ')+(i+1)+'º '+nomeParcial,scoring:true,
+          homeScore:acumula?accH:vencH,awayScore:acumula?accA:vencA,
+          teamId:st.home>st.away?String(m.home.id):st.away>st.home?String(m.away.id):'',
+          player:'',playerId:'',x:null,y:null};
+      }).reverse();
+    }else{
+      const quando=new Date(m.date);
+      const dataTxt=isNaN(quando.getTime())?'':quando.toLocaleString('pt-BR',
+        {timeZone:'America/Boa_Vista',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+      const linhas=[];
+      if(m.state==='pre'){
+        linhas.push({type:'Pré-jogo',text:`${m.home.name} x ${m.away.name}${m.leagueName?' · '+m.leagueName:''}`});
+        if(dataTxt)linhas.push({type:'Data e hora',text:dataTxt+' (horário de Boa Vista)'});
+        if(d.venue||m.venue)linhas.push({type:'Local',text:d.venue||m.venue});
+        if(m.court)linhas.push({type:'Quadra',text:m.court});
+        if(m.agrupamento)linhas.push({type:'Chave',text:m.agrupamento});
+        if(m.home.record||m.away.record)
+          linhas.push({type:'Campanha',text:`${m.home.name} ${m.home.record||'—'} · ${m.away.name} ${m.away.record||'—'}`});
+      }else{
+        linhas.push({type:m.state==='post'?'Fim de jogo':'Placar atual',
+          text:`${m.home.name} ${m.home.score==null?'':m.home.score} × ${m.away.score==null?'':m.away.score} ${m.away.name}`,
+          scoring:true,homeScore:m.home.score,awayScore:m.away.score});
+        if(m.leagueName)linhas.push({type:'Competição',text:m.leagueName});
+        if(d.venue||m.venue)linhas.push({type:'Local',text:d.venue||m.venue});
+        if(dataTxt)linhas.push({type:'Data',text:dataTxt});
+      }
+      d.plays=linhas.map((l,i)=>({id:'contexto-'+i,period:0,clock:'',text:l.text,type:l.type,
+        scoring:!!l.scoring,homeScore:l.homeScore!=null?l.homeScore:null,
+        awayScore:l.awayScore!=null?l.awayScore:null,teamId:'',player:'',playerId:'',x:null,y:null})).reverse();
+    }
+  }
+  /* ---- estatísticas nunca vazias (nem ralas: sofa com 1 item só
+     ganha o complemento das parciais) ---- */
+  const statsExistentes=(d.stats||[]).filter(t=>(t.stats||[]).length);
+  if(!statsExistentes.length||Math.max(...statsExistentes.map(t=>t.stats.length))<4){
+    const itens=[];
+    if(sets.length&&m.state!=='pre'){
+      const soma=lado=>sets.reduce((s2,x)=>s2+(Number(x[lado])||0),0);
+      const vencidos=lado=>sets.filter(x=>lado==='home'?x.home>x.away:x.away>x.home).length;
+      const melhor=lado=>Math.max(...sets.map(x=>Number(x[lado])||0));
+      if(['tenis','volei'].includes(m.sport))
+        itens.push({label:'Sets vencidos',casa:String(vencidos('home')),fora:String(vencidos('away'))});
+      itens.push({label:unidade+(m.sport==='tenis'?' vencidos':' no jogo'),casa:String(soma('home')),fora:String(soma('away'))});
+      itens.push({label:'Melhor '+nomeParcial+' ('+unidade.toLowerCase()+')',casa:String(melhor('home')),fora:String(melhor('away'))});
+      sets.forEach((st,i)=>itens.push({label:(i+1)+'º '+nomeParcial,casa:String(st.home),fora:String(st.away)}));
+      if(m.sport==='tenis'){
+        const tb=lado=>sets.filter(x=>lado==='home'?x.home===7&&x.away===6:x.away===7&&x.home===6).length;
+        if(tb('home')+tb('away')>0)itens.push({label:'Tie-breaks vencidos',casa:String(tb('home')),fora:String(tb('away'))});
+      }
+    }
+    if(!itens.length&&(m.home.record||m.away.record)){
+      if(/^[VDE]+$/i.test(m.home.record||'')||/^[VDE]+$/i.test(m.away.record||'')){
+        const conta=(r,c)=>(String(r||'').toUpperCase().split(c).length-1);
+        itens.push({label:'Vitórias nos últimos jogos',casa:String(conta(m.home.record,'V')),fora:String(conta(m.away.record,'V'))});
+        itens.push({label:'Derrotas nos últimos jogos',casa:String(conta(m.home.record,'D')),fora:String(conta(m.away.record,'D'))});
+        if(conta(m.home.record,'E')||conta(m.away.record,'E'))
+          itens.push({label:'Empates nos últimos jogos',casa:String(conta(m.home.record,'E')),fora:String(conta(m.away.record,'E'))});
+      }else{
+        const rec=r=>{const p=String(r||'').split('-').map(Number);return{v:p[0]||0,d:p[1]||0,e:p[2]||0};};
+        const rh=rec(m.home.record),ra=rec(m.away.record);
+        itens.push({label:'Vitórias na temporada',casa:String(rh.v),fora:String(ra.v)});
+        itens.push({label:'Derrotas na temporada',casa:String(rh.d),fora:String(ra.d)});
+        if(rh.e||ra.e)itens.push({label:'Empates na temporada',casa:String(rh.e),fora:String(ra.e)});
+      }
+    }
+    if(!itens.length&&m.state==='pre'){
+      /* prevista sem campanha: forma recente dos dois (últimas partidas) */
+      try{
+        const [rh,ra]=await Promise.all([
+          teamRecent(m.sport,m.league,m.home.id,m.home.name).catch(()=>({recent:[]})),
+          teamRecent(m.sport,m.league,m.away.id,m.away.name).catch(()=>({recent:[]}))]);
+        const ult=r=>(r.recent||[]).slice(-10);
+        const media=(r,k)=>{const l=ult(r);return l.length?(l.reduce((s2,x)=>s2+(Number(x[k])||0),0)/l.length):null;};
+        const vit=r=>ult(r).filter(x=>x.result==='V').length;
+        const mh=media(rh,'gf'),ma=media(ra,'gf'),sh=media(rh,'ga'),sa=media(ra,'ga');
+        if(mh!=null&&ma!=null){
+          itens.push({label:'Vitórias nas últimas 10',casa:String(vit(rh)),fora:String(vit(ra))});
+          const rotuloForma=['tenis','volei'].includes(m.sport)?'Sets vencidos por jogo (últimas 10)':unidade+' por jogo (últimas 10)';
+          const rotuloFormaSofrido=['tenis','volei'].includes(m.sport)?'Sets perdidos por jogo (últimas 10)':unidade+' sofridos por jogo (últimas 10)';
+          itens.push({label:rotuloForma,casa:mh.toFixed(1).replace('.',','),fora:ma.toFixed(1).replace('.',',')});
+          itens.push({label:rotuloFormaSofrido,casa:sh.toFixed(1).replace('.',','),fora:sa.toFixed(1).replace('.',',')});
+        }
+      }catch(e){}
+    }
+    if(!itens.length&&m.home.score!=null&&m.away.score!=null)
+      itens.push({label:unidade+' no jogo',casa:String(m.home.score),fora:String(m.away.score)});
+    if(itens.length){
+      if(statsExistentes.length){
+        const rotulos=new Set(statsExistentes.flatMap(t=>t.stats.map(x=>x.label)));
+        const novos=itens.filter(i=>!rotulos.has(i.label));
+        d.stats=statsExistentes.map((t,lado)=>({...t,stats:[...t.stats,
+          ...novos.map(i=>({label:i.label,value:lado===0?i.casa:i.fora}))]}));
+      }else d.stats=[
+        {teamId:String(m.home.id),stats:itens.map(i=>({label:i.label,value:i.casa}))},
+        {teamId:String(m.away.id),stats:itens.map(i=>({label:i.label,value:i.fora}))}];
+    }
+  }
+  /* ---- destaques nunca vazios ---- */
+  if(!(d.leaders||[]).filter(t=>(t.list||[]).length).length){
+    const porTime=[[],[]];
+    /* quem pontuou nos lances (gol/ponto/game) vira destaque real */
+    const contagem=new Map();
+    for(const p of d.plays||[]){
+      if(!p.player||!p.scoring)continue;
+      const lado=String(p.teamId)===String(m.home.id)?0:String(p.teamId)===String(m.away.id)?1:null;
+      if(lado==null)continue;
+      const chave=lado+':'+p.player;
+      const atual=contagem.get(chave)||{nome:p.player,id:p.playerId||'',lado,n:0};
+      atual.n++;contagem.set(chave,atual);
+    }
+    const catPonto={futebol:'gols',handebol:'gols',tenis:'games vencidos',volei:'pontos'}[m.sport]||'pontos';
+    for(const c of contagem.values())
+      porTime[c.lado].push({cat:catPonto,value:String(c.n),player:c.nome,id:c.id,jersey:'',position:''});
+    porTime.forEach(l=>l.sort((a,b)=>Number(b.value)-Number(a.value)));
+    /* tênis: os próprios jogadores, com sets/games (e aces se houver) */
+    if(m.sport==='tenis'&&(!porTime[0].length||!porTime[1].length)){
+      const statDe=(lado,label)=>{const t=(d.stats||[])[lado];
+        const s=t&&(t.stats||[]).find(x=>x.label===label);return s?s.value:null;};
+      [m.home,m.away].forEach((t,lado)=>{
+        if(porTime[lado].length)return;
+        const lista=[];
+        const setsV=statDe(lado,'Sets vencidos'),games=statDe(lado,'Games vencidos'),aces=statDe(lado,'Aces');
+        if(setsV!=null)lista.push({cat:'Sets vencidos',value:setsV,player:t.name,id:'',jersey:'',position:''});
+        if(games!=null)lista.push({cat:'Games vencidos',value:games,player:t.name,id:'',jersey:'',position:''});
+        if(aces!=null)lista.push({cat:'Aces',value:aces,player:t.name,id:'',jersey:'',position:''});
+        if(!lista.length)lista.push({cat:m.state==='pre'?'Em quadra':'Jogador',value:m.state==='pre'?'—':String(t.score==null?'—':t.score),player:t.name,id:'',jersey:'',position:''});
+        porTime[lado]=lista;
+      });
+    }
+    /* elenco: titulares pra ficar de olho (prevista) ou quem entrou */
+    if(!porTime[0].length||!porTime[1].length){
+      (d.rosters||[]).forEach(r=>{
+        const lado=String(r.teamId)===String(m.home.id)?0:String(r.teamId)===String(m.away.id)?1:null;
+        if(lado==null||porTime[lado].length)return;
+        const lista=(r.roster||[]).filter(p=>p.name)
+          .sort((a,b)=>(b.starter?1:0)-(a.starter?1:0)).slice(0,3)
+          .map(p=>({cat:(p.starter?'Titular':'Elenco')+(p.position?' · '+p.position:''),value:p.jersey?'nº '+p.jersey:'—',
+            player:p.name,id:p.id||'',jersey:p.jersey||'',position:p.position||''}));
+        if(lista.length)porTime[lado]=lista;
+      });
+    }
+    [m.home,m.away].forEach((t,lado)=>{
+      if(!porTime[lado].length)
+        porTime[lado]=[{cat:m.state==='pre'?'Equipe':'Placar',
+          value:t.score==null?(t.record||'—'):String(t.score),
+          player:t.name,id:'',jersey:'',position:''}];
+    });
+    const leaders=porTime.map((list,i)=>({teamId:String(i===0?m.home.id:m.away.id),
+      abbr:(i===0?m.home:m.away).abbr||'',list:list.slice(0,4)})).filter(t=>t.list.length);
+    if(leaders.length)d.leaders=leaders;
+  }
+  return d;
+}
+
 /* Partida handebol/vôlei (365scores) no mesmo formato das outras */
 async function getMatch365(sport,id){
   const gid=String(id).replace(/^365-/,'');
@@ -1095,20 +1391,22 @@ async function getMatch365(sport,id){
     });
   }
   const news=await noticiasDaPartida(sport,base.league,base,{}).catch(()=>[]);
-  return { match:base, venue:(jogo.venue&&jogo.venue.name)||base.venue||'', city:'',
+  const sofa=await Promise.race([dadosSofascore(sport,base).catch(()=>null),
+    new Promise(r=>setTimeout(()=>r(null),4500))]);
+  return preencherBlocos({ match:base, venue:(jogo.venue&&jogo.venue.name)||base.venue||'', city:'',
     attendance:jogo.attendance||null, capacity:(jogo.venue&&jogo.venue.capacity)||null,
     weather:'', officials:(jogo.officials||[]).map(o=>o.name).filter(Boolean),
-    broadcast:[], venueImage:'', stats:[], players:[], rosters, injuries:[], news,
+    broadcast:[], venueImage:'', stats:(sofa&&sofa.stats)||[], players:[], rosters, injuries:[], news,
     leaders:[], shots:[], plays:(()=>{const p=plays365(jogo,base);
       if(p.length)return p;
       return sets.filter(st=>st.home>0||st.away>0).map((st,i)=>({
         id:'set-'+i,period:i+1,clock:st.home+'×'+st.away,text:`${base.home.name} ${st.home} × ${st.away} ${base.away.name}`,
-        type:'Fim do '+(sport==='volei'?'set':'tempo'),scoring:true,
+        type:(base.state==='in'&&i===sets.filter(x=>x.home>0||x.away>0).length-1)?'Parcial do '+(sport==='volei'?'set':'tempo'):'Fim do '+(sport==='volei'?'set':'tempo'),scoring:true,
         homeScore:sets.slice(0,i+1).filter(x=>x.home>x.away).length,
         awayScore:sets.slice(0,i+1).filter(x=>x.away>x.home).length,
         teamId:st.home>st.away?String(base.home.id):String(base.away.id),
         player:'',playerId:'',x:null,y:null})).reverse();})(), sets,
-    situacao:{sets}, updatedAt:Date.now() };
+    situacao:{sets}, updatedAt:Date.now() });
 }
 
 /* Elenco reserva com cache próprio: sucesso guarda 24h, vazio só 3min.
@@ -1151,7 +1449,7 @@ const generoDoNome=nome=>/\((?:F|W|fem)\)/i.test(nome||'')?'F'
 /* Time no Sofascore (handebol/vôlei) por variantes do nome, com gênero e
    esporte conferidos — token distintivo em comum, sem pegar time errado. */
 async function timesSofascore(sport,nomeTime){
-  const slug={handebol:'handball',volei:'volleyball'}[sport];if(!slug)return [];
+  const slug={handebol:'handball',volei:'volleyball',tenis:'tennis'}[sport];if(!slug)return [];
   const UA_DESKTOP={'User-Agent':'Mozilla/5.0'}; // UA completo cai no challenge do Sofascore
   const genero=generoDoNome(nomeTime);
   const alvoTokens=normNome(nomeLimpoBusca(nomeTime)).split(' ').filter(w=>w.length>=4);
@@ -1317,18 +1615,20 @@ async function getMatchTenis(league,id){
   const det=await detalhes365('tenis',achada).catch(()=>({plays:[],officials:[],capacity:null,venue:'',injuries:[],tv:[],shots:[],stages:[]}));
   const news=await noticiasDaPartida('tenis',league,achada,{}).catch(()=>[]);
   const sets=(achada.home.sets||[]).map((v,i)=>({nome:(i+1)+'º set',home:v,away:(achada.away.sets||[])[i]}));
-  return { match:achada, venue:achada.venue||'', city:'', attendance:null, capacity:null,
+  const sofa=await Promise.race([dadosSofascore('tenis',achada).catch(()=>null),
+    new Promise(r=>setTimeout(()=>r(null),4500))]);
+  return preencherBlocos({ match:achada, venue:achada.venue||'', city:'', attendance:null, capacity:null,
     weather:'', officials:det.officials||[], broadcast:[], venueImage:'',
-    stats:[], players:[], rosters:[], injuries:[], news, leaders:[], shots:[],
-    plays:(det.plays&&det.plays.length)?det.plays:sets.filter(st=>st.home!=null).map((st,i)=>({
+    stats:(sofa&&sofa.stats)||[], players:[], rosters:[], injuries:[], news, leaders:[], shots:[],
+    plays:(sofa&&sofa.plays&&sofa.plays.length)?sofa.plays:(det.plays&&det.plays.length)?det.plays:sets.filter(st=>st.home!=null).map((st,i)=>({
       id:'set-'+i,period:i+1,clock:st.home+'×'+st.away,
       text:`${achada.home.name} ${st.home} × ${st.away} ${achada.away.name}`,
-      type:'Fim do set',scoring:true,
+      type:(achada.state==='in'&&i===sets.filter(x=>x.home!=null).length-1)?'Parcial do set':'Fim do set',scoring:true,
       homeScore:sets.slice(0,i+1).filter(x=>x.home>x.away).length,
       awayScore:sets.slice(0,i+1).filter(x=>x.away>x.home).length,
       teamId:st.home>st.away?String(achada.home.id):String(achada.away.id),
       player:'',playerId:'',x:null,y:null})).reverse(),
-    sets, situacao:{sets,quadra:achada.court||''}, updatedAt:Date.now() };
+    sets, situacao:{sets,quadra:achada.court||''}, updatedAt:Date.now() });
 }
 
 async function getMatch(sport,league,id){
@@ -1655,14 +1955,14 @@ async function getMatch(sport,league,id){
   }
   const weatherEspn=s.weather?[s.weather.condition,
     s.weather.temperature!=null?Math.round(s.weather.temperature)+'°C':null].filter(Boolean).join(' · '):'';
-  return { match:base, venue:venueNome||det365.venue||'',
+  return preencherBlocos({ match:base, venue:venueNome||det365.venue||'',
     city:[cidade,pais].filter(Boolean).join(', '),
     attendance:gi.attendance||det365.attendance||null,
     capacity:(gi.venue&&gi.venue.capacity)||det365.capacity||null,
     weather:clima||weatherEspn, officials,
     broadcast, venueImage, stats, players, rosters, injuries, news,
     leaders, shots:det365.shots||[], plays:playsFinais, situacao, sets:det365.stages||[],
-    updatedAt:Date.now() };
+    updatedAt:Date.now() });
 }
 
 

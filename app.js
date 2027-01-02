@@ -1299,6 +1299,96 @@ function porMandante(d,lista){
     :String(t.teamId)===String(m.away.id)?1:2;
   return lista.slice().sort((a,b)=>peso(a)-peso(b));
 }
+
+/* Nada em branco no cliente também (defesa se a fonte falhar): lances,
+   destaques e estatísticas montados com sets/parciais, placar, elenco e
+   contexto que já vieram na partida — sem inventar dado. */
+function parciaisCliente(d){
+  const m=d.match;let sets=(d.sets||[]).filter(x=>x&&x.home!=null&&x.away!=null&&!/atual|sets/i.test(x.nome||''));
+  if(!sets.length&&(m.home.sets||[]).length)
+    sets=m.home.sets.map((v,i)=>({home:v,away:(m.away.sets||[])[i]}))
+      .filter(x=>x.home!=null&&x.away!=null);
+  return sets;
+}
+function contextoPlays(d){
+  const m=d.match,sets=parciaisCliente(d);
+  const parcial=m.sport==='tenis'||m.sport==='volei'?'set':'período';
+  if(sets.length&&m.state!=='pre'){
+    let sh=0,sa=0;
+    return sets.map((st,i)=>{
+      if(st.home>st.away)sh++;else if(st.away>st.home)sa++;
+      return {id:'ctx-'+i,period:i+1,clock:st.home+'×'+st.away,
+        text:`${m.home.name} ${st.home} × ${st.away} ${m.away.name}`,
+        type:(m.state==='in'&&i===sets.length-1?'Parcial do ':'Fim do ')+(i+1)+'º '+parcial,scoring:true,
+        homeScore:['tenis','volei'].includes(m.sport)?sh:null,
+        awayScore:['tenis','volei'].includes(m.sport)?sa:null,
+        teamId:st.home>st.away?String(m.home.id):String(m.away.id),player:'',playerId:''};
+    }).reverse();
+  }
+  const quando=new Date(m.date);
+  const dataTxt=isNaN(quando.getTime())?'':quando.toLocaleString('pt-BR',
+    {timeZone:'America/Boa_Vista',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+  const linhas=m.state==='pre'
+    ?[{type:'Pré-jogo',text:`${m.home.name} x ${m.away.name}${m.leagueName?' · '+m.leagueName:''}`},
+      ...(dataTxt?[{type:'Data e hora',text:dataTxt+' (horário de Boa Vista)'}]:[]),
+      ...((d.venue||m.venue)?[{type:'Local',text:d.venue||m.venue}]:[]),
+      ...(m.court?[{type:'Quadra',text:m.court}]:[])]
+    :[{type:m.state==='post'?'Fim de jogo':'Placar atual',scoring:true,
+       homeScore:m.home.score,awayScore:m.away.score,
+       text:`${m.home.name} ${m.home.score==null?'':m.home.score} × ${m.away.score==null?'':m.away.score} ${m.away.name}`},
+      ...(m.leagueName?[{type:'Competição',text:m.leagueName}]:[]),
+      ...((d.venue||m.venue)?[{type:'Local',text:d.venue||m.venue}]:[])];
+  return linhas.map((l,i)=>({id:'ctx-'+i,period:0,clock:'',text:l.text,type:l.type,
+    scoring:!!l.scoring,homeScore:l.homeScore!=null?l.homeScore:null,
+    awayScore:l.awayScore!=null?l.awayScore:null,teamId:'',player:'',playerId:''})).reverse();
+}
+function htmlDestaquesReserva(d){
+  const m=d.match,times=[m.home,m.away],porTime=[[],[]];
+  (d.rosters||[]).forEach(r=>{
+    const lado=String(r.teamId)===String(m.home.id)?0:String(r.teamId)===String(m.away.id)?1:null;
+    if(lado==null)return;
+    porTime[lado]=(r.roster||[]).filter(x=>x.name)
+      .sort((a,b)=>(b.starter?1:0)-(a.starter?1:0)).slice(0,3)
+      .map(x=>({nome:x.name,id:x.id||'',v:x.jersey?'nº '+x.jersey:'—',
+        cat:(x.starter?'Titular':'Elenco')+(x.position?' · '+traduzPosicao(m.sport,x.position):'')}));
+  });
+  times.forEach((t,lado)=>{
+    if(!porTime[lado].length)
+      porTime[lado]=[{nome:t.name,id:'',v:t.score==null?'—':String(t.score),
+        cat:m.state==='pre'?'Em quadra':(m.sport==='tenis'?'Sets vencidos':'Placar')}];
+  });
+  return `<div class="destaques-grade">${porTime.map((l,ti)=>`<div class="destaque-time">
+    <div class="destaque-sigla">${nomeTimeHtml(times[ti],times[ti].abbr||times[ti].name)}</div>
+    ${l.map(x=>`<button class="destaque-linha" data-jogador="${esc(x.nome)}">
+      ${fotoJogador({name:x.nome,id:x.id})}
+      <span class="info"><b>${esc(x.nome)}</b><small>${esc(x.cat)}</small></span>
+      <span class="destaque-valor">${esc(x.v)}</span></button>`).join('')}</div>`).join('')}</div>`;
+}
+function itensStatsReserva(d){
+  const m=d.match,sets=parciaisCliente(d),itens=[];
+  const unidade={tenis:'Games',volei:'Pontos',handebol:'Gols',futebol:'Gols'}[m.sport]||'Pontos';
+  const parcial=m.sport==='tenis'||m.sport==='volei'?'set':'período';
+  if(sets.length&&m.state!=='pre'){
+    const soma=l=>sets.reduce((s2,x)=>s2+(Number(x[l])||0),0);
+    const venc=l=>sets.filter(x=>l==='home'?x.home>x.away:x.away>x.home).length;
+    if(['tenis','volei'].includes(m.sport))
+      itens.push({label:'Sets vencidos',casa:String(venc('home')),fora:String(venc('away'))});
+    itens.push({label:unidade+(m.sport==='tenis'?' vencidos':' no jogo'),casa:String(soma('home')),fora:String(soma('away'))});
+    sets.forEach((st,i)=>itens.push({label:(i+1)+'º '+parcial,casa:String(st.home),fora:String(st.away)}));
+  }
+  if(!itens.length&&(m.home.record||m.away.record)){
+    const rec=r=>String(r||'').split('-').map(Number);
+    const rh=rec(m.home.record),ra=rec(m.away.record);
+    itens.push({label:'Vitórias na temporada',casa:String(rh[0]||0),fora:String(ra[0]||0)});
+    itens.push({label:'Derrotas na temporada',casa:String(rh[1]||0),fora:String(ra[1]||0)});
+  }
+  if(!itens.length&&m.home.score!=null&&m.away.score!=null)
+    itens.push({label:unidade+' no jogo',casa:String(m.home.score),fora:String(m.away.score)});
+  if(!itens.length)
+    itens.push({label:'Confronto',casa:'—',fora:'—'});
+  return itens;
+}
+
 function htmlDestaques(d){
   const m=d.match;const times=[m.home,m.away];
   if((d.leaders||[]).length){
@@ -1328,7 +1418,12 @@ function htmlDestaques(d){
     }});
   }
   porTime.forEach(l=>l.sort((a,b)=>b.imp-a.imp));
-  if(!porTime[0].length&&!porTime[1].length)return '<div class="vazio">Sem destaques ainda.</div>';
+  if(porTime.some(l=>!l.length)&&porTime.some(l=>l.length)){
+    /* um lado sem destaque: elenco/placar daquele lado, sem ficar torto */
+    const reserva=htmlDestaquesReserva(d);
+    if(reserva&&!porTime[0].length&&!porTime[1].length)return reserva;
+  }
+  if(!porTime[0].length&&!porTime[1].length)return htmlDestaquesReserva(d);
   return `<div class="destaques-grade">${porTime.map((l,ti)=>l.length?`<div class="destaque-time">
     <div class="destaque-sigla">${nomeTimeHtml(times[ti],times[ti].abbr||times[ti].name)}</div>
     ${l.slice(0,3).map(x=>`<button class="destaque-linha" data-jogador="${esc(x.nome)}">
@@ -1637,6 +1732,8 @@ function htmlAoVivo(d){
   const todos=d.plays||[];
   let plays=todos.filter(p=>p.type||p.text);
   if(filtro==='pontos')plays=plays.filter(p=>p.scoring);
+  if(!plays.length)plays=todos.filter(p=>p.type||p.text); // filtro vazio mostra o que há
+  if(!plays.length)plays=contextoPlays(d); // nunca "sem lances"
   plays=plays.slice(0,10); // interno: 10 lances mais recentes
   let ultimoPeriodo=null;let linhas='';
   const agoraMin=parseInt(m.clock)||0;
@@ -1668,7 +1765,7 @@ function htmlAoVivo(d){
       campoSvg(m,d.plays,d.shots,d)+(posse?`<div class="telinha-baixo">${posse}</div>`:''),
       {classe:'cartao-telinha'})
     +bloco('lances','Lances',
-      `<div class="lances-lista">${linhas||'<div class="vazio">Sem lances ainda.</div>'}</div>`,
+      `<div class="lances-lista">${linhas}</div>`,
       {classe:'cartao-lances',
        extra:`<span class="lances-filtros"><button data-flance="todos" class="${filtro==='todos'?'ativo':''}">Todos</button><button data-flance="pontos" class="${filtro==='pontos'?'ativo':''}">${m.sport==='futebol'?'Só gols':'Só pontos'}</button></span>`});
 }
@@ -1680,7 +1777,19 @@ function ligarLances(raiz){
   if(partidaAtual)preencherAbaPartida(partidaAtual);});}
 function htmlStats(d){
   const [a,b]=porMandante(d,d.stats);
-  if(!a||!b)return bloco('stats','Estatísticas','<div class="vazio">Estatísticas ainda não disponíveis.</div>',{classe:'cartao-lista'});
+  if(!a||!b||!(a.stats||[]).length||!(b.stats||[]).length){
+    const itens=itensStatsReserva(d);
+    const linhasR=itens.map(i=>{
+      const va=parseFloat(String(i.casa).replace('%','').replace(',','.'))||0,
+            vb=parseFloat(String(i.fora).replace('%','').replace(',','.'))||0,tot=va+vb||1;
+      return `<div class="stat-linha"><span class="stat-valor">${esc(i.casa)}</span>
+        <span class="stat-centro"><span class="stat-nome">${esc(i.label)}</span>
+        <span class="barra"><i style="width:${va/tot*100}%"></i><b style="width:${vb/tot*100}%"></b></span></span>
+        <span class="stat-valor dir">${esc(i.fora)}</span></div>`;}).join('');
+    return bloco('stats','Estatísticas',linhasR,
+      {classe:'cartao-lista cartao-stats',
+       tituloHtml:'Estatísticas · '+nomeTimeHtml(d.match.home,d.match.home.abbr||'')+' × '+nomeTimeHtml(d.match.away,d.match.away.abbr||'')});
+  }
   const mapaB=Object.fromEntries(b.stats.map(s=>[s.label,s.value]));
   const virg=v=>String(v).replace(/(\d)\.(\d)/g,'$1,$2');
   const linhas=a.stats.filter(s=>mapaB[s.label]!==undefined).map(s=>{
@@ -1691,7 +1800,8 @@ function htmlStats(d){
       <span class="stat-centro"><span class="stat-nome">${esc(s.label)}</span>
       <span class="barra"><i style="width:${va/tot*100}%"></i><b style="width:${vb/tot*100}%"></b></span></span>
       <span class="stat-valor dir">${esc(virg(mapaB[s.label]))}</span></div>`;}).join('');
-  return bloco('stats','Estatísticas',linhas||'<div class="vazio">Sem estatísticas comparáveis.</div>',
+  if(!linhas)return htmlStats({...d,stats:[]});
+  return bloco('stats','Estatísticas',linhas,
     {classe:'cartao-lista cartao-stats',
      tituloHtml:'Estatísticas · '+nomeTimeHtml(d.match.home,d.match.home.abbr||'')+' × '+nomeTimeHtml(d.match.away,d.match.away.abbr||'')});
 }
