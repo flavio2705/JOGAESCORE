@@ -1275,3 +1275,10 @@ table.tabela td.time button{text-align:left}
 #btn-instalar svg{width:15px;height:15px;flex:none}
 #btn-instalar:active{transform:scale(.97)}
 #btn-instalar-x{flex:none;width:30px;height:30px;border-radius:50%;background:transparent;color:var(--mut);font-size:12px}
+
+/* ================= v32: campinho e lances separados ================= */
+/* cada um minimiza sozinho; filtros na linha do título dos lances */
+.cartao-lances{border-radius:24px;padding:8px 16px 12px}
+.cartao-lances .lances-lista{margin-top:0}
+.bloco-cab .lances-filtros{margin-left:auto}
+.cartao-telinha .telinha-baixo{padding-bottom:4px}

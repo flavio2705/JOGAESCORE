@@ -23,7 +23,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,500;0,600;0,700;0,800;1,700;1,800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=31">
+<link rel="stylesheet" href="style.css?v=33">
 </head>
 <body>
 <div id="splash" aria-hidden="true">
@@ -60,8 +60,16 @@ html.splash-ativa .logo{visibility:hidden}
 </style>
 <script>
 (function(){var s=document.getElementById('splash');if(!s)return;
-  if(sessionStorage.getItem('splash-vista')){s.remove();return;}
-  sessionStorage.setItem('splash-vista','1');
+  /* Regra dele: no navegador/web, a abertura aparece ao entrar e a
+     cada atualização/recarregamento da página. No app instalado
+     (standalone), só ao abrir o app — recarregamento interno (ex.:
+     troca de versão) não repete, por isso a marca de sessão só
+     segura a abertura no app. */
+  var folha=document.querySelector('link[href*="style.css"]');
+  var versao=((folha&&folha.getAttribute('href')||'').match(/[?&]v=(\d+)/)||[])[1]||'1';
+  var instalado=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+  if(instalado&&sessionStorage.getItem('splash-vista')){s.remove();return;}
+  sessionStorage.setItem('splash-vista',versao);
   document.documentElement.classList.add('splash-ativa');
   var t0=Date.now(),saiu=false;
   function fim(){if(saiu)return;saiu=true;document.documentElement.classList.remove('splash-ativa');s.remove();}
@@ -111,6 +119,6 @@ html.splash-ativa .logo{visibility:hidden}
 <main id="app"><div class="carregando">Carregando…</div></main>
 <div id="toast" hidden></div>
 <div id="modal" hidden></div>
-<script src="app.js?v=31"></script>
+<script src="app.js?v=33"></script>
 </body>
 </html>

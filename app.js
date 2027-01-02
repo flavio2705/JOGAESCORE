@@ -325,7 +325,7 @@ function bloco(id,titulo,conteudo,opts){
   if(dentro)return `<section class="bloco" data-bloco="${esc(id)}"><div class="cartao cartao-dentro ${(opts&&opts.classe)||''}">
     <div class="bloco-cab dentro" data-recolher-linha="${esc(id)}"><span>${tituloHtml}</span>${(opts&&opts.extra)||''}${setinha}</div>
     ${rec?'':conteudo}</div></section>`;
-  return `<section class="bloco" data-bloco="${esc(id)}">${titulo?`<div class="bloco-cab" data-recolher-linha="${esc(id)}"><span>${tituloHtml}</span>${setinha}</div>`:setinha}
+  return `<section class="bloco" data-bloco="${esc(id)}">${titulo?`<div class="bloco-cab" data-recolher-linha="${esc(id)}"><span>${tituloHtml}</span>${(opts&&opts.extra)||''}${setinha}</div>`:setinha}
     ${rec?'':`<div class="cartao ${(opts&&opts.classe)||''}">${conteudo}</div>`}</section>`;
 }
 document.addEventListener('click',e=>{
@@ -1626,13 +1626,19 @@ function htmlAoVivo(d){
       <span class="lance-txt">${esc(titulo)}</span>
       <span class="lance-dir">${timeLance?nomeTimeHtml(timeLance,'('+(timeLance.abbr||'')+')'):''}${p.scoring&&p.homeScore!=null?`<b class="placar-momento">${p.homeScore} × ${p.awayScore}</b>`:''}</span></div>`;
   }
+  /* Campinho e lances em blocos SEPARADOS (pedido dele): cada um
+     minimiza/expande sozinho, clicando na linha toda, estado salvo —
+     quem quiser só os lances recolhe a telinha, e vice-versa.
+     A posse de bola fica com o campinho; os filtros vão na linha
+     do título dos lances (botão na linha não recolhe o bloco). */
+  const posse=htmlPosse(d);
   return bloco('telinha','Telinha do jogo',
-    campoSvg(m,d.plays,d.shots,d)+`<div class="telinha-baixo">${htmlPosse(d)}
-    <div class="lances-cab"><span>Lances</span>
-      <span class="lances-filtros"><button data-flance="todos" class="${filtro==='todos'?'ativo':''}">Todos</button>
-      <button data-flance="pontos" class="${filtro==='pontos'?'ativo':''}">${m.sport==='futebol'?'Só gols':'Só pontos'}</button></span></div>
-    <div class="lances-lista">${linhas||'<div class="vazio">Sem lances ainda.</div>'}</div></div>`,
-    {classe:'cartao-telinha'});
+      campoSvg(m,d.plays,d.shots,d)+(posse?`<div class="telinha-baixo">${posse}</div>`:''),
+      {classe:'cartao-telinha'})
+    +bloco('lances','Lances',
+      `<div class="lances-lista">${linhas||'<div class="vazio">Sem lances ainda.</div>'}</div>`,
+      {classe:'cartao-lances',
+       extra:`<span class="lances-filtros"><button data-flance="todos" class="${filtro==='todos'?'ativo':''}">Todos</button><button data-flance="pontos" class="${filtro==='pontos'?'ativo':''}">${m.sport==='futebol'?'Só gols':'Só pontos'}</button></span>`});
 }
 function ligarLances(raiz){
   const primeiro=raiz.querySelector('.lance-novo');
@@ -2487,11 +2493,13 @@ window.addEventListener('scroll',()=>{clearTimeout(window._st);window._st=setTim
   const st=store.get('estado',{});if(st.scroll)window.scrollTo(0,st.scroll);
   if('serviceWorker'in navigator){try{
     // força a troca quando sai versão nova: confere update ao abrir e
-    // recarrega uma vez quando o SW novo assume (sem loop)
+    // recarrega quando o SW novo assume — TODA atualização, mesmo outra
+    // na mesma sessão (a abertura aparece de novo pela versão dos
+    // assets). A trava é só por carregamento, contra loop de reload.
     let recarregou=false;
     navigator.serviceWorker.addEventListener('controllerchange',()=>{
-      if(recarregou||sessionStorage.getItem('sw-trocou'))return;
-      recarregou=true;sessionStorage.setItem('sw-trocou','1');location.reload();});
+      if(recarregou)return;
+      recarregou=true;location.reload();});
     const reg=await navigator.serviceWorker.register('sw.js');
     reg.update().catch(()=>{});
   }catch(e){}}
