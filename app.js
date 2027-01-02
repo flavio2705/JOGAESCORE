@@ -934,6 +934,17 @@ function notaJogador(stats){
     +n('saves')*.35-n('yellowCards')*.4-n('redCards')*1.2-n('ownGoals')*1.2;
   return Math.max(4.5,Math.min(10,nota));
 }
+/* [mandante, visitante] pelo teamId, nunca pela ordem crua da fonte:
+   o boxscore da ESPN vem [visitante, mandante] nos esportes americanos
+   e [mandante, visitante] no futebol — assumir índice invertia stats,
+   posse, destaques e escalação (DET×ORL). Servidor já normaliza; aqui
+   é a defesa pra qualquer fonte. */
+function porMandante(d,lista){
+  const m=d&&d.match;if(!m||!lista)return lista||[];
+  const peso=t=>String(t.teamId)===String(m.home.id)?0
+    :String(t.teamId)===String(m.away.id)?1:2;
+  return lista.slice().sort((a,b)=>peso(a)-peso(b));
+}
 function htmlDestaques(d){
   const m=d.match;const times=[m.home,m.away];
   if((d.leaders||[]).length){
@@ -948,13 +959,13 @@ function htmlDestaques(d){
           <span class="destaque-valor">${esc(x.value)}</span></button>`).join('')}</div>`:'').join('')}</div>`;
   }
   const porTime=[[],[]];
-  (d.players||[]).forEach((t,ti)=>{for(const g of t.groups)for(const a of g.athletes){
+  porMandante(d,d.players).forEach((t,ti)=>{for(const g of t.groups)for(const a of g.athletes){
     const ptsIdx=g.names.findIndex(n=>/points|goals/i.test(n));
     if(ptsIdx>=0&&Number(a.stats[ptsIdx])>0)
       porTime[ti].push({nome:a.name,id:a.id,v:a.stats[ptsIdx],cat:m.sport==='futebol'?'gols':'pontos',imp:Number(a.stats[ptsIdx])});
   }});
   if(!porTime[0].length&&!porTime[1].length){
-    (d.rosters||[]).forEach((r,ti)=>{for(const p of r.roster){
+    porMandante(d,d.rosters).forEach((r,ti)=>{for(const p of r.roster){
       const st=p.stats||{};
       const impacto=Number(st.totalGoals||0)*3+Number(st.goalAssists||0)*2+Number(st.shotsOnTarget||0)
         +Number(st.saves||0)*1.5+Number(st.totalShots||0)*.3;
@@ -1194,7 +1205,7 @@ function campoSvg(m,plays,shots,d){
 }
 
 function htmlPosse(d){
-  const [a,b]=d.stats||[];if(!a||!b)return '';
+  const [a,b]=porMandante(d,d.stats);if(!a||!b)return '';
   const pa=(a.stats||[]).find(x=>x.name==='possessionPct'),pb=(b.stats||[]).find(x=>x.name==='possessionPct');
   if(!pa||!pb)return '';
   const va=parseFloat(String(pa.value).replace(',','.'))||0,vb=parseFloat(String(pb.value).replace(',','.'))||0;
@@ -1300,7 +1311,7 @@ function ligarLances(raiz){
   if(partidaAtual&&(partidaAtual.plays||[])[0])window._ultimoLanceId=partidaAtual.plays[0].id;raiz.querySelectorAll('[data-flance]').forEach(b=>b.onclick=()=>{
   store.set('filtroLances',b.dataset.flance);desenharPartida();});}
 function htmlStats(d){
-  const [a,b]=d.stats||[];
+  const [a,b]=porMandante(d,d.stats);
   if(!a||!b)return bloco('stats','Estatísticas','<div class="vazio">Estatísticas ainda não disponíveis.</div>',{classe:'cartao-lista'});
   const mapaB=Object.fromEntries(b.stats.map(s=>[s.label,s.value]));
   const virg=v=>String(v).replace(/(\d)\.(\d)/g,'$1,$2');
@@ -1538,7 +1549,7 @@ function pontosEscalacao(d,r,inverter){
   return pontos.join('');
 }
 function campinhoEscalacao(d){
-  const [rh,ra]=d.rosters||[];
+  const [rh,ra]=porMandante(d,d.rosters);
   const sport=d.match.sport;
   const cfg=SLOTS_ESCALACAO[sport]||{};
   const pill=(r,time,cls)=>r?`<span class="pill-time ${cls}">${escudoHtml(time.logo,time.name,time.abbr)}${esc(time.abbr||time.name)}${r.formation?' · '+esc(r.formation):''}${r.provavel?' · provável':''}</span>`:'';
@@ -1579,7 +1590,7 @@ function htmlEscalacao(d){
       <span class="info"><b>${esc(p.name)}</b><small>${esc(traduzPosicao(d.match.sport,p.position))}${p.jersey?' · nº '+esc(p.jersey):''}${entrou?' · entrou':''}</small></span>
       ${r&&!r.provavel&&jogou&&Object.keys(st).length?`<span class="nota">${fmt1(notaJogador(st))}</span>`:''}
       <span class="jogador-seta">›</span></button>`;};
-  (d.rosters||[]).forEach((r,i)=>{
+  porMandante(d,d.rosters).forEach((r,i)=>{
     const nome=times[i]?times[i].name:'Time';
     const cab=`<div class="elenco-cab">${escudoHtml(times[i]&&times[i].logo,nome,times[i]&&times[i].abbr)}
       <b>${esc(nome)}</b>${r.formation?`<span class="formacao-pill">${esc(r.formation)}</span>`:''}${r.provavel?'<span class="formacao-pill">provável</span>':''}</div>`;
@@ -1603,7 +1614,7 @@ function htmlEscalacao(d){
     }
   });
   if(!html){
-    (d.players||[]).forEach((t,i)=>{
+    porMandante(d,d.players).forEach((t,i)=>{
       const g=t.groups[0];if(!g)return;
       html+=bloco('esc'+i,times[i]?times[i].name:'Time',g.athletes.map(a=>
         `<button class="jogador-linha" data-jogador="${esc(a.name)}" data-stats='${esc(JSON.stringify(g.labels.map((l,j)=>({l,v:a.stats[j]}))))}'>
@@ -1828,7 +1839,7 @@ async function htmlAnalise(d){
   };
   const atualStat=(rotulo)=>{
     if(m.state==='pre')return [0,0]; // pré-jogo o boxscore traz média da temporada, não o "agora"
-    const [a,b]=d.stats||[];
+    const [a,b]=porMandante(d,d.stats);
     const busca=t=>{const st=(t&&t.stats||[]).find(x=>
       x.label.toLowerCase().startsWith(rotulo.toLowerCase().slice(0,6)));
       return st?parseFloat(String(st.value).replace('%','').replace(',','.'))||0:0;};
@@ -1880,7 +1891,7 @@ function valorAtualObjetivo(d,o){
   const m=d.match;
   if(!o.estatistica||/gols|pontos/i.test(o.estatistica))
     return o.escopo==='total'?(m.home.score||0)+(m.away.score||0):o.escopo==='home'?(m.home.score||0):(m.away.score||0);
-  const [a,b]=d.stats||[];
+  const [a,b]=porMandante(d,d.stats);
   const busca=(t)=>{const st=(t&&t.stats||[]).find(x=>x.label.toLowerCase().startsWith(o.estatistica.toLowerCase().slice(0,6)));
     return st?parseFloat(String(st.value).replace(',','.'))||0:0;};
   return o.escopo==='total'?busca(a)+busca(b):o.escopo==='home'?busca(a):busca(b);

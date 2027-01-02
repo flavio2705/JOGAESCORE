@@ -1136,16 +1136,25 @@ async function getMatch(sport,league,id){
   const leagueName=((SPORTS[sport]||{}).leagues||[]).find(l=>l[0]===league)?.[1]||league;
   const base=matchOf({id, date:comp.date, competitions:[comp], status:comp.status, name:(s.header||{}).name},sport,league,leagueName,0);
   const gi=s.gameInfo||{};
-  const stats=((s.boxscore||{}).teams||[]).map(t=>({teamId:String((t.team||{}).id||''),
+  /* ORDEM MANDANTE/VISITANTE: o boxscore da ESPN vem [visitante, mandante]
+     nos esportes americanos (basquete/FA/hóquei/beisebol) e [mandante,
+     visitante] no futebol — assumir a ordem crua invertia estatísticas,
+     posse e destaques (DET 51×36 ORL com stats do ORL sob o rótulo DET).
+     Normaliza tudo pra [mandante, visitante] pelo teamId, em todo esporte. */
+  const mandantePrimeiro=lista=>{
+    const peso=t=>String(t.teamId)===String(base.home.id)?0
+      :String(t.teamId)===String(base.away.id)?1:2;
+    return lista.sort((a,b)=>peso(a)-peso(b));};
+  const stats=mandantePrimeiro(((s.boxscore||{}).teams||[]).map(t=>({teamId:String((t.team||{}).id||''),
     name:(t.team||{}).displayName||'', stats:(t.statistics||[]).map(statPt).sort((a,b)=>{
       const ia=STAT_ORDER.indexOf(a.name),ib=STAT_ORDER.indexOf(b.name);
-      return (ia<0?99:ia)-(ib<0?99:ib);}) }));
-  const players=((s.boxscore||{}).players||[]).map(t=>({teamId:String((t.team||{}).id||''),
+      return (ia<0?99:ia)-(ib<0?99:ib);}) })));
+  const players=mandantePrimeiro(((s.boxscore||{}).players||[]).map(t=>({teamId:String((t.team||{}).id||''),
     groups:(t.statistics||[]).map(g=>({labels:g.labels||[],names:g.names||[],
       athletes:(g.athletes||[]).map(a=>({id:String((a.athlete||{}).id||''),name:(a.athlete||{}).displayName||'',
         position:posPt(sport,((a.athlete||{}).position||{}).abbreviation||''), starter:!!a.starter,
-        stats:a.stats||[], headshot:((a.athlete||{}).headshot||{}).href||''}))}))}));
-  let rosters=(s.rosters||[]).map(r=>({teamId:String((r.team||{}).id||''), formation:r.formation||'', provavel:false,
+        stats:a.stats||[], headshot:((a.athlete||{}).headshot||{}).href||''}))}))})));
+  let rosters=mandantePrimeiro((s.rosters||[]).map(r=>({teamId:String((r.team||{}).id||''), formation:r.formation||'', provavel:false,
     roster:(r.roster||[]).map(p=>{
       /* posição no esquema (formationPlace) manda na ordem do campinho;
          código cru (CD-L, MCE...) manda no lado esquerdo/direito da linha */
@@ -1154,7 +1163,7 @@ async function getMatch(sport,league,id){
       position:posPt(sport,cod), grupo:grupoPos(sport,cod), posCod:cod,
       lugar:Number(p.formationPlace)||0, jersey:p.jersey||'', starter:!!p.starter,
       headshot:((p.athlete||{}).headshot||{}).href||'',
-      stats:Object.fromEntries((p.stats||[]).map(x=>[x.name,x.displayValue])) };})}));
+      stats:Object.fromEntries((p.stats||[]).map(x=>[x.name,x.displayValue])) };})})));
   /* Escalação oficial ainda não saiu (jogo futuro): mostra o ELENCO dos dois
      times como escalação provável, igual ao app de dentro — nunca bloco vazio. */
   const fotoFallback=(sport2,athId)=>sport2==='futebol'&&athId?`https://a.espncdn.com/i/headshots/soccer/players/full/${athId}.png`:'';
@@ -1390,14 +1399,14 @@ async function getMatch(sport,league,id){
     points:'Pontos',rebounds:'Rebotes',steals:'Roubos de bola',blocks:'Tocos',
     hits:'Rebatidas',homeRuns:'Home runs',RBIs:'Corridas impulsionadas',strikeouts:'Strikeouts',
     shots:'Chutes',plusMinus:'Plus/minus',tries:'Tries',tackles:'Tackles'};
-  const leaders=(s.leaders||[]).map(t=>({teamId:String((t.team||{}).id||''),
+  const leaders=mandantePrimeiro((s.leaders||[]).map(t=>({teamId:String((t.team||{}).id||''),
     abbr:(t.team||{}).abbreviation||'',
     list:(t.leaders||[]).flatMap(c=>(c.leaders||[]).slice(0,1).map(l=>({
       cat:CAT_DESTAQUE[c.name]||c.displayName||c.name,value:l.displayValue,
       player:(l.athlete||{}).displayName||'',id:String((l.athlete||{}).id||''),
       jersey:(l.athlete||{}).jersey||'',
       position:posPt(sport,((l.athlete||{}).position||{}).abbreviation||'')})))}))
-    .filter(t=>t.list.length);
+    .filter(t=>t.list.length));
   /* Lances com cobertura total: ESPN -> 365scores -> MLB oficial.
      Nunca "sem lances" com jogo rolando se existe lance em algum canto. */
   let playsFinais=playsOf(s,base,sport);
