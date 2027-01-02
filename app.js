@@ -153,16 +153,24 @@ function ir(view,extra){Object.assign(S,extra||{});S.view=view;empurrar();render
 /* ---------- blocos com setinha ---------- */
 function bloco(id,titulo,conteudo,opts){
   const rec=!!recolhidos[id];const dentro=opts&&opts.dentro;
-  const setinha=`<button class="setinha ${titulo?'':'setinha-abs'}" data-recolher="${esc(id)}" aria-label="Minimizar">${rec?'⌄':'⌃'}</button>`;
+  const setinha=`<button class="setinha ${titulo?'':'setinha-abs'}" data-recolher="${esc(id)}" aria-label="${rec?'Expandir':'Minimizar'}" aria-expanded="${!rec}">${rec?'⌄':'⌃'}</button>`;
   const tituloHtml=(opts&&opts.tituloHtml)||esc(titulo);
-  if(dentro)return `<section class="bloco"><div class="cartao cartao-dentro ${(opts&&opts.classe)||''}">
-    <div class="bloco-cab dentro"><span>${tituloHtml}</span>${(opts&&opts.extra)||''}${setinha}</div>
+  if(dentro)return `<section class="bloco" data-bloco="${esc(id)}"><div class="cartao cartao-dentro ${(opts&&opts.classe)||''}">
+    <div class="bloco-cab dentro" data-recolher-linha="${esc(id)}"><span>${tituloHtml}</span>${(opts&&opts.extra)||''}${setinha}</div>
     ${rec?'':conteudo}</div></section>`;
-  return `<section class="bloco">${titulo?`<div class="bloco-cab"><span>${tituloHtml}</span>${setinha}</div>`:setinha}
+  return `<section class="bloco" data-bloco="${esc(id)}">${titulo?`<div class="bloco-cab" data-recolher-linha="${esc(id)}"><span>${tituloHtml}</span>${setinha}</div>`:setinha}
     ${rec?'':`<div class="cartao ${(opts&&opts.classe)||''}">${conteudo}</div>`}</section>`;
 }
 document.addEventListener('click',e=>{
-  const b=e.target.closest('[data-recolher]');if(!b)return;
+  /* Minimizar/expandir clicando em QUALQUER ponto da linha do título,
+     não só na setinha (pedido dele). Botão/link dentro da linha (ex.:
+     "+ Objetivo") continua sendo dele, não recolhe o bloco. */
+  let b=e.target.closest('[data-recolher]');
+  if(!b){
+    const linha=e.target.closest('[data-recolher-linha]');
+    if(!linha||e.target.closest('button,a,input,select,textarea'))return;
+    b=linha.querySelector('[data-recolher]');if(!b)return;
+  }
   const id=b.dataset.recolher;
   recolhidos[id]=!recolhidos[id];store.set('recolhidos',recolhidos);
   /* Minimizar/expandir SEM redesenhar a tela: só esconde/mostra o conteúdo
@@ -175,7 +183,9 @@ document.addEventListener('click',e=>{
       ?[...sec.querySelector('.cartao-dentro').children].filter(el=>!el.classList.contains('bloco-cab'))
       :[conteudo];
     if(alvo.length){alvo.forEach(el=>{el.style.display=recolhidos[id]?'none':'';});
-      b.textContent=recolhidos[id]?'⌄':'⌃';return;}
+      b.textContent=recolhidos[id]?'⌄':'⌃';
+      b.setAttribute('aria-expanded',String(!recolhidos[id]));
+      b.setAttribute('aria-label',recolhidos[id]?'Expandir':'Minimizar');return;}
   }
   /* Expandindo bloco que nasceu recolhido (conteúdo fora do DOM):
      redesenha ancorando na setinha — ela volta pro mesmo ponto da tela. */
@@ -185,6 +195,38 @@ document.addEventListener('click',e=>{
     if(nb)window.scrollBy(0,nb.getBoundingClientRect().top-topoAntes);};
   requestAnimationFrame(ancorar);setTimeout(ancorar,120);setTimeout(ancorar,350);
 });
+
+/* ---------- rolagem preservada no redesenho ao vivo ----------
+   Atualizar o lance redesenhava a partida inteira: o documento encolhia
+   no meio da troca, o navegador cortava a rolagem e a tela voltava toda
+   pra cima. Agora: altura travada durante a troca + âncora no bloco que
+   ele tá lendo (o bloco volta pro mesmo ponto, mesmo se um lance novo
+   empurrar o conteúdo). Se ele rolar com o dedo no meio, a restauração
+   desiste — quem manda na tela é ele. */
+let _rolagemUsuario=0;
+addEventListener('touchmove',()=>{_rolagemUsuario=Date.now();},{passive:true});
+addEventListener('wheel',()=>{_rolagemUsuario=Date.now();},{passive:true});
+function capturarAncora(){
+  const y=window.scrollY;let blocoId='',topo=0;
+  for(const sec of document.querySelectorAll('#app .bloco[data-bloco]')){
+    const r=sec.getBoundingClientRect();
+    if(r.top<=140){blocoId=sec.dataset.bloco;topo=r.top;}
+    else break;
+  }
+  return {y,blocoId,topo,t:Date.now()};
+}
+function restaurarAncora(a){
+  if(!a||_rolagemUsuario>a.t)return;
+  const sec=a.blocoId&&document.querySelector(`#app .bloco[data-bloco="${CSS.escape(a.blocoId)}"]`);
+  if(sec){const dif=sec.getBoundingClientRect().top-a.topo;
+    if(Math.abs(dif)>1)window.scrollBy(0,dif);}
+  else if(Math.abs(window.scrollY-a.y)>1)window.scrollTo(0,a.y);
+}
+function restaurarAncoraDepois(a){
+  restaurarAncora(a);
+  requestAnimationFrame(()=>restaurarAncora(a));
+  setTimeout(()=>restaurarAncora(a),160);
+}
 
 /* ---------- topo ---------- */
 function renderTopo(){
@@ -645,7 +687,10 @@ async function telaPartida(){
        mas a partida antiga voltava pra tela e o Voltar morria */
     if(S.view!=='partida'||!S.match||String(S.match.id)!==String(id))return;
     const m=nova.match;
-    const sig=[m.id,m.state,m.clock,m.home.score,m.away.score,(nova.plays||[]).length,
+    /* relógio fora da assinatura: segundo que só anda o relógio atualiza
+       o texto no lugar, sem redesenhar a tela (redesenho a cada segundo
+       era o que jogava a rolagem pra cima) */
+    const sig=[m.id,m.state,m.home.score,m.away.score,(nova.plays||[]).length,
       (nova.plays&&nova.plays[0]&&nova.plays[0].id)||'',
       (nova.rosters||[]).map(r=>r.roster.length).join(','),
       /* dado que entra atrasado pelo cache (clima, árbitro, transmissão
@@ -655,6 +700,13 @@ async function telaPartida(){
       totalDesfalques(nova)].join('|');
     partidaAtual=nova;
     if(sig!==assinaturaPartida||!$('#partida-conteudo')){assinaturaPartida=sig;desenharPartida();}
+    else if(m.state==='in'){
+      const vivoEl=document.querySelector('.status-jogo .vivo');
+      if(vivoEl)vivoEl.childNodes.forEach(n=>{if(n.nodeType===3)n.textContent=m.clock||'AO VIVO';});
+      const tel=document.querySelector('.telinha-placar');
+      if(tel)tel.childNodes.forEach(n=>{if(n.nodeType===3&&n.textContent.includes('·'))
+        n.textContent=n.textContent.replace(/·.*$/,'· '+(m.clock||''));});
+    }
   }catch(e){
     if(S.view==='partida'&&S.match&&String(S.match.id)===String(id)
       &&(!partidaAtual||partidaAtual.match.id!==id))
@@ -667,7 +719,11 @@ function desenharPartida(){
   atualizarPontoAoVivo(vivo);
   if(!['aovivo','analise','escalacao','confronto','noticias'].includes(S.matchTab))S.matchTab='aovivo';
   const tabs=[['aovivo','Ao vivo'],['analise','Análise'],['escalacao','Escalações'],['confronto','Confronto'],['noticias','Notícias']];
-  const y=window.scrollY;
+  const ancora=capturarAncora();
+  const appEl=$('#app');
+  /* altura travada durante a troca: o documento nunca encolhe no meio,
+     então o navegador não corta a rolagem */
+  if(appEl.offsetHeight)appEl.style.minHeight=appEl.offsetHeight+'px';
   const ehFav=t=>favoritos.some(f=>String(f.id)===String(t.id)&&f.sport===m.sport);
   const lado=(t)=>`<div class="placar-lado">
       <button class="placar-escudo" data-clube='${esc(JSON.stringify({sport:m.sport,league:m.league,id:t.id,name:t.name}))}'>
@@ -698,6 +754,7 @@ function desenharPartida(){
   ligarClubes($('#app'));
   const bd=$('#btn-desfalques');if(bd)bd.onclick=()=>{
     S.matchTab='escalacao';salvar();desenharPartida();
+    _rolagemUsuario=Date.now(); // rolagem de propósito: âncora não briga
     requestAnimationFrame(()=>{const el=document.getElementById('bloco-desfalques');
       if(el)el.scrollIntoView({behavior:'smooth',block:'start'});});};
   document.querySelectorAll('[data-fav]').forEach(b=>b.onclick=()=>{
@@ -719,19 +776,23 @@ function desenharPartida(){
     preencherAbaPartida(d);}); // só o conteúdo da aba muda: a tela não volta pra cima
   const unidade=m.sport==='futebol'?'gols':'pontos';
   $('#objetivo-fixo').innerHTML=htmlObjetivos(d,unidade);ligarObjetivos(d);
-  preencherAbaPartida(d);
+  preencherAbaPartida(d,ancora);
   buscarTransmissao(d);
-  if(y&&Math.abs(window.scrollY-y)>2)window.scrollTo(0,y);
+  appEl.style.minHeight='';
+  restaurarAncoraDepois(ancora);
 }
-function preencherAbaPartida(d){
+function preencherAbaPartida(d,ancora){
   const m=d.match;
   const y=window.scrollY;
   const c=$('#partida-conteudo'); if(!c)return;
   /* Altura mínima = altura atual enquanto a aba nova carrega: sem isso o
-     documento encolhe, o navegador corta a rolagem e a tela "volta pra cima". */
+     documento encolhe, o navegador corta a rolagem e a tela "volta pra cima".
+     No redesenho ao vivo a âncora vem de antes da troca (capturar depois
+     pegava a rolagem já cortada e restaurava no lugar errado). */
   c.style.minHeight=c.offsetHeight?c.offsetHeight+'px':'';
   const restaurar=()=>{c.style.minHeight='';
-    if(Math.abs(window.scrollY-y)>2)window.scrollTo(0,y);};
+    if(ancora)restaurarAncora(ancora);
+    else if(Math.abs(window.scrollY-y)>2)window.scrollTo(0,y);};
   if(S.matchTab==='aovivo')c.innerHTML=htmlAoVivo(d)+bloco('destaques','Destaques da partida',htmlDestaques(d),{classe:'sem-cartao'})+htmlStats(d);
   else if(S.matchTab==='escalacao')c.innerHTML=htmlEscalacao(d)+htmlDesfalques(d);
   else if(S.matchTab==='noticias')c.innerHTML=htmlNoticias(d.news,m);
@@ -787,7 +848,10 @@ function htmlInfoJogo(d){
   const canais=listaCanais.length?listaCanais.map(c=>
       `<span class="selo-canal">${esc(c.nome)}${c.rotulo?` <small>· ${esc(caixa(c.rotulo))}</small>`:''}</span>`).join(' ')
     :'<span id="transmissao">'+bolinhas()+'</span>';
-  const foto=d.venueImage?`<div class="info-foto"><img src="${esc(d.venueImage)}" alt="" loading="lazy" onerror="this.parentNode.remove()">
+  /* foto que falhou não volta a cada redesenho ao vivo (entrava com
+     156px e saía no erro, empurrando a tela) */
+  const foto=d.venueImage&&!(window._venueFalhou&&window._venueFalhou.has(d.venueImage))
+    ?`<div class="info-foto"><img src="${esc(d.venueImage)}" alt="" loading="lazy" onerror="(window._venueFalhou=window._venueFalhou||new Set()).add(this.src);this.parentNode.remove()">
     ${d.venue?`<span class="info-foto-nome">${esc(d.venue)}</span>`:''}</div>`:'';
   return bloco('info','Informações do jogo',foto+`<div class="info-corpo">`+
     linha('trofeu','Competição',logoLigaHtml(m.leagueLogo,m.leagueName||m.league,'liga-info'))+
@@ -925,7 +989,9 @@ function posicaoBola(m,plays,shots,sit){
   const minUltimo=ultimo?parseInt(ultimo.clock)||0:0;
   if(chute&&chute.min>=minUltimo-1)
     return {x:chute.x,y:chute.y,ataque:chute.team,gol:chute.gol};
-  if(ultimo&&ultimo.x!=null)return {x:ultimo.x,y:ultimo.y,ataque:''};
+  if(ultimo&&ultimo.x!=null)return {x:ultimo.x,y:ultimo.y,
+    ataque:String(ultimo.teamId)===String(m.home.id)?'home'
+      :String(ultimo.teamId)===String(m.away.id)?'away':''};
   if(!ultimo)return {x:50,y:50,ataque:''};
   const casa=String(ultimo.teamId)===String(m.home.id);
   const fora=String(ultimo.teamId)===String(m.away.id);
@@ -967,12 +1033,12 @@ function campoSvg(m,plays,shots,d){
   const faixas=(c1,c2,n=10)=>Array.from({length:n},(_,i)=>`<rect x="${i*(100/n)}" width="${100/n}" height="62" fill="${i%2?c2:c1}"/>`).join('');
   let fundo='',linhas='',extras='',chip='';
   const ataqueDir=pos.ataque==='home'?1:pos.ataque==='away'?-1:0;
-  const setaAtaque=(x,y,dir,cor='#f5b83d')=>dir?`<g class="seta-ataque" stroke="${cor}" fill="${cor}">
-    <line x1="${x}" y1="${y}" x2="${x+dir*11}" y2="${y}" stroke-width="1.6"/>
-    <path d="M${x+dir*15} ${y} l${-dir*4.5} -2.6 v5.2 Z" stroke="none"/></g>`:'';
+  const setaAtaque=(x,y,dir,cor='#f5b83d')=>dir?`<g class="seta-ataque" stroke="${cor}" fill="${cor}" opacity=".9">
+    <line x1="${x}" y1="${y}" x2="${x+dir*7}" y2="${y}" stroke-width="1.2"/>
+    <path d="M${x+dir*10} ${y} l${-dir*3.4} -2 v4 Z" stroke="none"/></g>`:'';
   switch(m.sport){
   case 'futebol-americano':{
-    fundo=faixas('#1d4ed8','#166534',12)
+    fundo=faixas('#14532d','#166534',12)
       +`<rect x="0" width="10" height="62" fill="#1e3a8a"/><rect x="90" width="10" height="62" fill="#7f1d1d"/>
         <text x="5" y="31" class="endzone-txt" transform="rotate(-90 5 31)">${esc(abH)}</text>
         <text x="95" y="31" class="endzone-txt" transform="rotate(90 95 31)">${esc(abA)}</text>`;
@@ -1079,7 +1145,7 @@ function campoSvg(m,plays,shots,d){
     chip=pos.ataque?chipTime('Bola com',pos.ataque==='home'?m.home:m.away):'';
     break;}
   case 'rugby':{
-    fundo=faixas('#1d4ed8','#166534',12)
+    fundo=faixas('#14532d','#166534',12)
       +`<rect x="0" width="8" height="62" fill="#1e3a8a" opacity=".85"/><rect x="92" width="8" height="62" fill="#7f1d1d" opacity=".85"/>
         <text x="4" y="31" class="endzone-txt" transform="rotate(-90 4 31)">${esc(abH)}</text>
         <text x="96" y="31" class="endzone-txt" transform="rotate(90 96 31)">${esc(abA)}</text>`;
@@ -1097,7 +1163,7 @@ function campoSvg(m,plays,shots,d){
     chip=pos.ataque?chipTime('Bola com',pos.ataque==='home'?m.home:m.away):'';
     break;}
   default:{ // futebol
-    fundo=faixas('#1d4ed8','#166534',10);
+    fundo=faixas('#14532d','#166534',10);
     linhas=`<g stroke="${W}" fill="none" stroke-width=".7">
       <rect x="2" y="2" width="96" height="58"/><line x1="50" y1="2" x2="50" y2="60"/>
       <circle cx="50" cy="31" r="8.5"/><rect x="2" y="14" width="14" height="34"/><rect x="84" y="14" width="14" height="34"/>
@@ -1174,8 +1240,20 @@ function iconeLance(p){
     return svg('#f472b6','<circle cx="12" cy="12" r="9"/><path d="M7 5c3 3 3 11 0 14M17 5c-3 3-3 11 0 14"/>');
   if(/faceoff|body check|penalidade/.test(t))
     return svg('#38bdf8','<path d="M4 4l9 13M20 4l-9 13M10 20h4"/>');
-  if(t.includes('ponto')||t.includes('cesta'))
-    return svg('#22c55e','<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>');
+  if(/cesta|bandeja|enterrada|gancho|tapinha|ponte aérea|arremesso|ponto/.test(t))
+    return svg(t.includes('errad')?'#f472b6':'#22c55e','<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>');
+  if(t.includes('lance livre'))
+    return svg('#22c55e','<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="#22c55e"/>');
+  if(t.includes('rebote'))
+    return svg('#38bdf8','<path d="M4 20V9M4 9l8-5 8 5v11"/><path d="M9 20v-6h6v6"/>');
+  if(/perda de bola|passe errado|andou|violação|roubo/.test(t))
+    return svg('#fb923c','<path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/>');
+  if(t.includes('tempo técnico')||t.includes('tempo oficial')||t.includes('paralisação'))
+    return svg('#8fa1b3','<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>');
+  if(t.includes('toco'))
+    return svg('#38bdf8','<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/><path d="m9 12 2 2 4-4"/>');
+  if(t.includes('bola ao alto')||t.includes('faceoff'))
+    return svg('#8fa1b3','<circle cx="12" cy="12" r="9"/><path d="M12 3v18"/>');
   return '<span class="ico-lance">•</span>';
 }
 
@@ -1184,7 +1262,7 @@ function htmlAoVivo(d){
   const todos=d.plays||[];
   let plays=todos.filter(p=>p.type||p.text);
   if(filtro==='pontos')plays=plays.filter(p=>p.scoring);
-  plays=plays.slice(0,12);
+  plays=plays.slice(0,10); // interno: 10 lances mais recentes
   let ultimoPeriodo=null;let linhas='';
   const agoraMin=parseInt(m.clock)||0;
   for(const p of plays){
@@ -1195,15 +1273,19 @@ function htmlAoVivo(d){
         tenis:p.period+'º set',volei:p.period+'º set'}[m.sport]||p.period+'º período';
       linhas+=`<div class="separador-lance"><span>${rotuloPeriodo}</span></div>`;}
     const titulo=p.type?(p.player?p.type+' · '+p.player:p.type):(p.text||'');
-    const detalhe='';
-    const recente=m.state==='in'&&agoraMin-(parseInt(p.clock)||0)<=2&&agoraMin>=(parseInt(p.clock)||0);
+    /* relógio verde só no lance fresquinho: minuto no futebol; nos
+       outros esportes (relógio mm:ss) só o lance mais recente */
+    const recente=m.state==='in'&&(m.sport==='futebol'
+      ?agoraMin-(parseInt(p.clock)||0)<=2&&agoraMin>=(parseInt(p.clock)||0)
+      :plays[0]===p);
     const cls=(p.scoring?'gol':(p.type?'medio':'comum'))
       +(window._ultimoLanceId&&p.id!==window._ultimoLanceId&&plays[0]===p?' lance-novo':'');
+    const timeLance=p.teamId===String(m.home.id)?m.home:p.teamId===String(m.away.id)?m.away:null;
     linhas+=`<div class="lance ${cls}">
       <span class="tempo ${recente?'recente':''}">${esc(p.clock)}</span>
-      <span class="lance-ico">${iconeLance(p)}${p.player?`<button data-jogador="${esc(p.player)}">${fotoJogador({name:p.player,id:p.playerId})}</button>`:''}</span>
-      <span class="lance-txt">${esc(titulo)}${detalhe}</span>
-      <span class="lance-dir">${p.scoring&&p.homeScore!=null?`<b class="placar-momento">${p.homeScore} × ${p.awayScore}</b>`:(p.teamId===String(m.home.id)?nomeTimeHtml(m.home,'('+(m.home.abbr||'')+')'):p.teamId===String(m.away.id)?nomeTimeHtml(m.away,'('+(m.away.abbr||'')+')'):'')}</span></div>`;
+      <span class="lance-ico">${iconeLance(p)}${p.player?`<button data-jogador="${esc(p.player)}" aria-label="Ficha de ${esc(p.player)}">${fotoJogador({name:p.player,id:p.playerId})}</button>`:'<span class="lance-sem-foto"></span>'}</span>
+      <span class="lance-txt">${esc(titulo)}</span>
+      <span class="lance-dir">${timeLance?nomeTimeHtml(timeLance,'('+(timeLance.abbr||'')+')'):''}${p.scoring&&p.homeScore!=null?`<b class="placar-momento">${p.homeScore} × ${p.awayScore}</b>`:''}</span></div>`;
   }
   return bloco('telinha','Telinha do jogo',
     campoSvg(m,d.plays,d.shots,d)+`<div class="telinha-baixo">${htmlPosse(d)}

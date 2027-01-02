@@ -501,6 +501,52 @@ const TIPO_HOQUEI={'Goal':'Gol!','Shot':'Chute','Missed Shot':'Chute pra fora','
   'Stoppage':'Paralisação','Giveaway':'Perda de posse','Takeaway':'Roubo de puck',
   'Period Start':'Início do período','Period End':'Fim do período','Game End':'Fim de jogo',
   'Shootout Goal':'Gol no shootout','Shootout Miss':'Erro no shootout'};
+/* Basquete na ESPN: type.text vem em inglês ("Driving Floating Jump
+   Shot") e ia cru pra tela — interno mostra o lance em PT. O texto PT da
+   ESPN diz se entrou ("anota") ou errou ("erra") e se foi de 3 pontos. */
+function traduzTipoBasquete(tipo,texto,pontuou){
+  const t=String(tipo||'').replace(/\s+/g,' ').trim();
+  const txt=String(texto||'').toLowerCase();
+  const errou=/\berra\b/.test(txt);
+  if(/free throw/i.test(t)){
+    const m=t.match(/(\d+)\s+of\s+(\d+)/i);
+    return 'Lance livre'+(m?` ${m[1]} de ${m[2]}`:'')+(errou?' errado':'');}
+  if(/timeout/i.test(t))return /official/i.test(t)?'Tempo oficial':'Tempo técnico';
+  if(/offensive rebound/i.test(t))return 'Rebote ofensivo';
+  if(/defensive rebound/i.test(t))return 'Rebote defensivo';
+  if(/team rebound|rebound/i.test(t))return 'Rebote';
+  if(/offensive foul/i.test(t))return 'Falta de ataque'; // + "turnover" = mesmo lance, dedupe junta
+  if(/shooting foul/i.test(t))return 'Falta no arremesso';
+  if(/technical foul/i.test(t))return 'Falta técnica';
+  if(/flagrant/i.test(t))return 'Falta flagrante';
+  if(/loose ball foul/i.test(t))return 'Falta na bola solta';
+  if(/clear path/i.test(t))return 'Falta clara no contra-ataque';
+  if(/away from play/i.test(t))return 'Falta sem bola';
+  if(/personal foul|foul/i.test(t))return 'Falta';
+  if(/bad pass/i.test(t))return 'Passe errado';
+  if(/lost ball|turnover/i.test(t))return 'Perda de bola';
+  if(/traveling|travelling/i.test(t))return 'Andou com a bola';
+  if(/shot clock/i.test(t))return 'Violação dos 24 segundos';
+  if(/3 second|three second|defensive 3/i.test(t))return 'Violação dos 3 segundos';
+  if(/lane violation/i.test(t))return 'Violação do garrafão';
+  if(/kicked ball/i.test(t))return 'Bola chutada';
+  if(/jump ?ball/i.test(t))return 'Bola ao alto';
+  if(/end (of )?(period|quarter)|fim do (período|quarto)/i.test(t))return 'Fim do quarto';
+  if(/start (of )?(period|quarter)|início do (período|quarto)/i.test(t))return 'Início do quarto';
+  if(/end (of )?game/i.test(t))return 'Fim de jogo';
+  if(/alley oop/i.test(t))return errou?'Ponte aérea errada':'Ponte aérea';
+  if(/dunk/i.test(t))return errou?'Enterrada errada':'Enterrada';
+  if(/layup|finger roll/i.test(t))return errou?'Bandeja errada':'Bandeja';
+  if(/hook/i.test(t))return errou?'Gancho errado':'Gancho';
+  if(/tip shot|putback/i.test(t))return errou?'Tapinha errado':'Tapinha';
+  if(/shot/i.test(t)){
+    if(/3 pontos|três pontos/.test(txt))return pontuou?'Cesta de 3':'Arremesso de 3 errado';
+    return errou?'Arremesso errado':'Cesta';}
+  if(/block/i.test(t))return 'Toco';
+  if(/steal/i.test(t))return 'Roubo de bola';
+  if(/substitution/i.test(t))return 'Substituição';
+  return t;
+}
 function playsOf(summary,base,sport){
   let raw=summary.plays||summary.scoringPlays||[];
   /* Futebol americano na ESPN não tem plays soltos: vem em drives
@@ -554,6 +600,14 @@ function playsOf(summary,base,sport){
     if(/falta/.test(t))return 'Falta';
     if(/pênalti|penalti/.test(t))return 'Pênalti';
     if(/lesão|lesao|atendimento/.test(t))return 'Atendimento';
+    if(/\bvar\b|revisão do var/.test(t))return 'VAR';
+    /* fim/início pelo commentary casa com o keyEvent do mesmo minuto e o
+       dedupe junta — sem isso vinha "Fim do segundo tempo, Leeds 3,
+       Everton 1." E "Fim do Tempo Regulamentar" duplicados */
+    if(/fim do (segundo|2º) tempo|fim de jogo|apita o fim/.test(t))return 'Fim de jogo';
+    if(/fim do (primeiro|1º) tempo|intervalo/.test(t))return 'Intervalo';
+    if(/começa o (segundo|2º) tempo|início do (segundo|2º) tempo/.test(t))return 'Início do 2º tempo';
+    if(/começa o jogo|início do (primeiro|1º) tempo|bola rolando/.test(t))return 'Início de jogo';
     return '';
   };
   /* Futebol na ESPN não tem plays: tem keyEvents + commentary. Sem isso os
@@ -593,13 +647,27 @@ function playsOf(summary,base,sport){
     const player=ath.displayName||(citado?citado.name:'');
     const playerId=ath.id?String(ath.id):(citado?citado.id:'');
     let tipoFinal=tipo||tipoNoTexto(text);
+    /* commentary de enchimento ("o quarto árbitro anunciou 3 minutos de
+       acréscimo") não é lance — interno só mostra lance de verdade */
+    if(sport==='futebol'&&!tipo&&!tipoFinal)continue;
+    if(sport==='basquete')tipoFinal=traduzTipoBasquete(tipoFinal,text,!!p.scoringPlay);
     if(sport==='futebol-americano'&&TIPO_FA[tipoFinal])tipoFinal=TIPO_FA[tipoFinal];
     if(sport==='hoquei'&&TIPO_HOQUEI[tipoFinal])tipoFinal=TIPO_HOQUEI[tipoFinal];
     if(sport==='beisebol')tipoFinal={'Resultado da jogada':'Resultado da rebatida',
       'Start Batter/Pitcher':'Novo rebatedor','Batter Reached On Error - Batter To First':'Erro de campo',
       'Strikeout':'Strikeout','Single':'Simples','Double':'Dupla','Triple':'Tripla',
+      'Duplo':'Dupla','Triplo':'Tripla','Hit By Pitch':'Atingido pelo arremesso',
+      'Wild pitch':'Arremesso selvagem','Pop Out':'Eliminado por fly',
+      'Batters Fielders Choice - Runner Out':'Escolha da defesa',
       'Home Run':'Home run!','Walk':'Walk','Field Out':'Eliminado em campo'}[tipoFinal]||tipoFinal;
     if(tipoFinal==='Gol!')tipoFinal='Gol';
+    /* mesmo evento, dois rótulos (keyEvent × commentary): um só na tela */
+    if(sport==='futebol'){
+      if(/fim do tempo regulamentar|fim de jogo|fim do jogo/i.test(tipoFinal))tipoFinal='Fim de jogo';
+      else if(/intervalo|fim do (primeiro|1º) tempo/i.test(tipoFinal))tipoFinal='Intervalo';
+      else if(/início do (segundo|2º) tempo|começa o (segundo|2º) tempo/i.test(tipoFinal))tipoFinal='Início do 2º tempo';
+      else if(/início de jogo|início do (primeiro|1º) tempo/i.test(tipoFinal))tipoFinal='Início de jogo';
+    }
     if(tipoFinal==='Finalização'||tipoFinal==='Chute para fora')
       tipoFinal=tipoNoTexto(text)||'Finalização';
     /* time do lance: participants, "(Time)" no texto, "Escanteio, Time."
@@ -625,22 +693,47 @@ function playsOf(summary,base,sport){
       ...(()=>{const c=p.coordinate||{};
         if(typeof c.x!=='number'||Math.abs(c.x)>1000||Math.abs(c.y)>1000)return {x:null,y:null};
         if(sport==='hoquei')return {x:50+c.x/2,y:50-c.y/0.85}; // rink -100..100 / -42..42
-        if(sport==='basquete')return {x:c.x>50?c.x/2.5:c.x*2,y:c.y>50?c.y/2.5:c.y*2};
+        /* basquete ESPN: x=largura 0..50 pés, y=comprimento 0..94 —
+           telinha é horizontal, então troca os eixos (antes a bola
+           ficava grudada no topo, em cima do placar) */
+        if(sport==='basquete')return (c.x>=0&&c.x<=50&&c.y>=0&&c.y<=94)
+          ?{x:c.y/94*100,y:c.x/50*100}:{x:null,y:null};
         return {x:c.x,y:c.y};})(),
       yardLine:(p.end&&p.end.yardLine!=null)?p.end.yardLine:null,
       downTexto:(p.end&&p.end.downDistanceText)||'' });
   }
-  // ordem cronológica real por minuto; placar corrido nos lances de gol
-  /* FA/hóquei/basquete: a ESPN já manda cronológico (relógio decrescente
-     confunde a ordenação) — mantém a ordem da fonte e inverte no fim. */
-  if(!['futebol-americano','hoquei','basquete'].includes(sport))
-    out.sort((a,b)=>minutoDe(a.clock)-minutoDe(b.clock));
-  let gh=0,ga=0;
+  /* Ordem cronológica real: futebol/rugby/handebol pelo minuto;
+     basquete/FA pelo período + relógio restante (decresce); hóquei pelo
+     período + relógio decorrido (cresce). A ordem crua da ESPN embaralha
+     (ids fora de sequência) e o lance novo caía no meio da lista. */
+  const segRelogio=c=>{const m=String(c||'').match(/(\d+):(\d{2})/);
+    return m?Number(m[1])*60+Number(m[2]):null;};
+  out.forEach((p,i)=>p._ord=i);
+  if(['basquete','futebol-americano'].includes(sport))
+    out.sort((a,b)=>(a.period-b.period)
+      ||((segRelogio(b.clock)??-1)-(segRelogio(a.clock)??-1))||(a._ord-b._ord));
+  else if(sport==='hoquei')
+    out.sort((a,b)=>(a.period-b.period)
+      ||((segRelogio(a.clock)??0)-(segRelogio(b.clock)??0))||(a._ord-b._ord));
+  else if(!['beisebol','tenis','volei'].includes(sport))
+    out.sort((a,b)=>(minutoDe(a.clock)-minutoDe(b.clock))||(a._ord-b._ord));
+  let gh=0,ga=0,ph=null,pa=null;
   const homeId=String((((summary.header||{}).competitions||[])[0]||{}).competitors?.find(c=>c.homeAway==='home')?.team?.id||'');
   for(const p of out){
+    delete p._ord;
+    /* ponto marcado pelo placar corrido: drives/scoringPlays do FA vêm
+       sem scoringPlay — touchdown/field goal ficavam sem destaque e
+       fora do filtro "Só pontos" */
+    if(p.homeScore!=null&&p.awayScore!=null){
+      if(ph!=null&&(p.homeScore>ph||p.awayScore>pa))p.scoring=true;
+      else if(ph==null&&(p.homeScore+p.awayScore>0)
+        &&/touchdown|field goal!|ponto extra!|conversão|safety!|home run|^gol|cesta|bandeja|enterrada|gancho|tapinha|ponte aérea/i.test(p.type)
+        &&!/errad|perdid/i.test(p.type))p.scoring=true;
+      ph=p.homeScore;pa=p.awayScore;
+    }
     if(p.scoring&&p.homeScore==null){
       if(p.teamId&&p.teamId===homeId)gh++;else if(p.teamId)ga++;
-      p.homeScore=gh;p.awayScore=ga;
+      p.homeScore=gh;p.awayScore=ga;ph=gh;pa=ga;
     }else if(p.scoring){gh=p.homeScore;ga=p.awayScore;}
   }
   return out.reverse(); // mais recente primeiro
@@ -1308,12 +1401,18 @@ async function getMatch(sport,league,id){
   /* Lances com cobertura total: ESPN -> 365scores -> MLB oficial.
      Nunca "sem lances" com jogo rolando se existe lance em algum canto. */
   let playsFinais=playsOf(s,base,sport);
-  if(playsFinais.length<3&&SPORTS[sport]&&SPORTS[sport].espn&&base.state!=='pre'){
+  /* feed PT às vezes atrasa um quarto inteiro nos lances (placar no 2º,
+     lances ainda no 1º): aí o feed EN, que anda junto, assume */
+  const lanceAtrasado=base.state==='in'&&base.period>0&&playsFinais.length
+    &&playsFinais[0].period>0&&playsFinais[0].period<base.period;
+  if((playsFinais.length<3||lanceAtrasado)&&SPORTS[sport]&&SPORTS[sport].espn&&base.state!=='pre'){
     const sEn=await comTeto(fetchJson(
       `https://site.api.espn.com/apis/site/v2/sports/${SPORTS[sport].espn}/${league}/summary?event=${encodeURIComponent(id)}&lang=en&region=us`,
       4000,4000),4500,null);
     if(sEn){const pEn=playsOf(sEn,base,sport);
-      if(pEn.length>playsFinais.length)playsFinais=pEn;}
+      if(pEn.length>playsFinais.length
+        ||(lanceAtrasado&&pEn.length&&(pEn[0].period||0)>(playsFinais[0].period||0)))
+        playsFinais=pEn;}
   }
   let situacao=sport==='futebol-americano'?situacaoFA(s,base):null;
   if(playsFinais.length<3&&(det365.plays||[]).length>playsFinais.length)

@@ -1246,3 +1246,16 @@ table.tabela td.time button{text-align:left}
 .campo-escalacao.vertical.denso .ponto-campo img,
 .campo-escalacao.vertical.denso .ponto-campo .sem-foto{width:30px;height:30px}
 .campo-escalacao.vertical.denso .ponto-campo small{font-size:9px;max-width:52px}
+
+/* ================= LANCES + MINIMIZAR NA LINHA (v25) ================= */
+/* linha inteira do título minimiza/expande, não só a setinha */
+.bloco-cab[data-recolher-linha]{cursor:pointer;user-select:none;
+  -webkit-tap-highlight-color:transparent;min-height:44px}
+.bloco-cab[data-recolher-linha]:active{opacity:.75}
+/* lance: ícone+foto em coluna fixa — sem foto o título não anda pra esquerda */
+.lance-ico{width:54px;justify-content:flex-start}
+.lance-sem-foto{width:28px;height:28px;flex:none}
+.lance-dir{display:inline-flex;align-items:center;gap:6px}
+.lance .placar-momento{white-space:nowrap}
+.info-foto{height:144px;overflow:hidden;border-radius:16px}
+.info-foto img{height:100%}
