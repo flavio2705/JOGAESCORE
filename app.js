@@ -205,7 +205,7 @@ function diaLabel(iso){const d=new Date(iso+'T12:00:00');const h=hoje();
   if(iso===ontem)return'Jogos de ontem';const amanha=new Date(Date.now()+864e5).toLocaleDateString('en-CA',{timeZone:'America/Boa_Vista'});
   if(iso===amanha)return'Jogos de amanhã';
   return d.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit'});}
-const fmt1=n=>Number(n).toFixed(1).replace('.',',');
+const fmt1=n=>{const v=Number(n);return (Number.isFinite(v)?v:0).toFixed(1).replace('.',',');};
 /* Posição sempre em PT na tela (ficha, escalação, desfalques,
    destaques, elenco) — defesa mesmo se a API mandar EN. */
 /* Nome da posição como a fonte manda (EN da ESPN/TheSportsDB, PT do
@@ -2036,7 +2036,8 @@ function htmlNoticias(news,m){
 function media(rows,campo,pesoRecencia=true){
   // amostra adaptativa: recência pesa mais; jogos recentes sempre entram
   let soma=0,pesos=0;
-  rows.forEach((r,i)=>{const w=pesoRecencia?1+i/rows.length:1;soma+=r[campo]*w;pesos+=w;});
+  rows.forEach((r,i)=>{const v=Number(r[campo]);if(!Number.isFinite(v))return;
+    const w=pesoRecencia?1+i/rows.length:1;soma+=v*w;pesos+=w;});
   return pesos?soma/pesos:0;
 }
 /* Modelo de projeção POR ESPORTE (espelho do interno): futebol usa Poisson
@@ -2151,6 +2152,7 @@ function jogadoresDoTime(d,lado){
   }
   lista.sort((a,b)=>(b.starter?1:0)-(a.starter?1:0));
   return {team,provavel:!!(roster&&roster.provavel),
+    fonte:(roster&&roster.fonteElenco)||'',
     jogadores:lista.slice(0,m.sport==='futebol-americano'?14:12)};
 }
 /* sem amostra na fonte: total típico do time distribuído pela posição */
@@ -2195,7 +2197,10 @@ async function htmlJogadores(d){
          :'<button class="btn-liberar" onclick="document.querySelector(\'#btn-conta\').click()">Criar conta e ganhar 7 dias grátis</button>'}
        </div></div>`,{dentro:true,classe:'cartao-analise'});
   }
-  const idBusca=(l,p)=>((m.sport==='handebol'||m.sport==='volei')&&l.provavel?'s':'')+p.id;
+  /* 's' só quando o id é do Sofascore; elenco do TheSportsDB/365 usa a
+     distribuição por posição (id de outra fonte não vira média errada) */
+  const idBusca=(l,p)=>((m.sport==='handebol'||m.sport==='volei')
+    &&(l.fonte==='sofascore'||(!l.fonte&&l.provavel))?'s':'')+p.id;
   const qs=new URLSearchParams({sport:m.sport,league:m.league,home:m.home.id,away:m.away.id,
     idsHome:lados[0].jogadores.map(p=>idBusca(lados[0],p)).join(','),
     idsAway:lados[1].jogadores.map(p=>idBusca(lados[1],p)).join(',')});
@@ -2258,7 +2263,8 @@ async function htmlAnalise(d){
     const peso=Math.min(1,rows.length/8);
     return media(rows,campo)*peso+base*(1-peso);
   };
-  const expH=(ajusta(rh,'gf')+ajusta(ra,'ga'))/2, expA=(ajusta(ra,'gf')+ajusta(rh,'ga'))/2;
+  const expOk=v=>Number.isFinite(v)&&v>0?Math.min(v,base*2.2):base;
+  const expH=expOk((ajusta(rh,'gf')+ajusta(ra,'ga'))/2), expA=expOk((ajusta(ra,'gf')+ajusta(rh,'ga'))/2);
   const total=expH+expA;
   const fav=expH>expA?m.home.name:expA>expH?m.away.name:'Equilíbrio';
   const amostra=Math.min(rh.length,ra.length);
@@ -2304,7 +2310,7 @@ async function htmlAnalise(d){
     if(mod.empate){pE=Math.max(.02,Math.exp(-Math.abs(expH-expA)/mod.sigma)*.06);
       pH*=(1-pE);pA*=(1-pE);}
   }
-  const pct=x=>Math.round(x*100)+'%';
+  const pct=x=>Math.round(Math.min(1,Math.max(0,Number.isFinite(x)?x:0))*100)+'%';
   /* Barra limpa, só o %: escudo+sigla vão uma vez só, na linha de cima —
      escudo dentro da barra e sigla duplicada era o "enrolado" do início. */
   const seg=(cls,p)=>`<span style="flex:${Math.max(p*100,1)}" class="${cls}">${pct(p)}</span>`;
@@ -2317,8 +2323,11 @@ async function htmlAnalise(d){
     const pois0=(l,k)=>Math.exp(-l)*Math.pow(l,k)/[1,1,2,6,24,120,720][k];
     for(let i=0;i<=5;i++)for(let j=0;j<=5;j++)placares.push([pois0(expH,i)*pois0(expA,j),i,j]);
   }else if(mod.sets){
-    const pSet=cdfNormal((expH-expA)/(mod.sigma*Math.SQRT2));
-    const comb=(n,k)=>[1,3,6,10][n]/([1,1,2,6][k]*[1,1,2,6][n-k]);
+    const pSetRaw=cdfNormal((expH-expA)/(mod.sigma*Math.SQRT2));
+    const pSet=Math.min(.97,Math.max(.03,Number.isFinite(pSetRaw)?pSetRaw:.5));
+    /* C(4,2)=6: o array antigo ia só até n=3 e o 3×2/2×3 virava NaN% */
+    const fat=n=>n<=1?1:n*fat(n-1);
+    const comb=(n,k)=>(k<0||k>n)?0:fat(n)/(fat(k)*fat(n-k));
     for(const [i,j] of [[3,0],[3,1],[3,2],[2,3],[1,3],[0,3]]){
       const venc=i===3?pSet:1-pSet, jogos=i+j;
       placares.push([comb(jogos-1,2)*Math.pow(venc,3)*Math.pow(1-venc,jogos-3),i,j]);}
@@ -2329,8 +2338,10 @@ async function htmlAnalise(d){
         if(i===j&&!mod.empate)continue;
         placares.push([pdfNormal(i,expH,mod.sigma)*pdfNormal(j,expA,mod.sigma)*passo*passo,i,j]);}
   }
+  placares.forEach(p=>{if(!Number.isFinite(p[0])||p[0]<0)p[0]=0;});
   placares.sort((a,b)=>b[0]-a[0]);
-  const pctPlacar=pr=>pr>=.095?Math.round(pr*100)+'%':fmt1(pr*100)+'%';
+  const pctPlacar=pr=>{const v=Number.isFinite(pr)?Math.max(0,pr):0;
+    return v>=.095?Math.round(v*100)+'%':fmt1(v*100)+'%';};
   const placaresHtml=`<div class="placares-provaveis">
     <div class="placares-rotulo">Placares mais prováveis · ${nomeTimeHtml(m.home,abH)} × ${nomeTimeHtml(m.away,abA)}</div>
     <div class="placares-grade">${placares.slice(0,3).map(([pr,i,j])=>

@@ -1086,10 +1086,19 @@ async function getMatch365(sport,id){
   const sets=stages.filter(st=>!/atual|sets/i.test(st.name)).map(st=>
     ({nome:st.name,home:st.homeCompetitorScore,away:st.awayCompetitorScore}));
   if(rosters.some(r=>!r.roster.length)){
-    const elencos=await Promise.all([base.home,base.away].map(t=>
-      elencoSofascore(sport,t.name).catch(()=>[])));
+    /* 365 sem escalação: Sofascore e, se ainda vazio, TheSportsDB —
+       projeção de jogadores nunca vazia quando há elenco em alguma fonte */
+    const elencos=await Promise.all([base.home,base.away].map(async t=>{
+      const sofa=await elencoSofascore(sport,t.name).catch(()=>[]);
+      if(sofa.length)return {lista:sofa,fonte:'sofascore'};
+      const tsdb=await elencoTsdb(sport,t.name).catch(()=>[]);
+      if(tsdb.length)return {lista:tsdb,fonte:'tsdb'};
+      const wiki=await elencoWikipedia(sport,t.name).catch(()=>[]);
+      return {lista:wiki,fonte:wiki.length?'wikipedia':''};
+    }));
     rosters.forEach((r,i)=>{
-      if(!r.roster.length&&elencos[i].length){r.roster=elencos[i];r.provavel=true;}
+      if(!r.roster.length&&elencos[i].lista.length){
+        r.roster=elencos[i].lista;r.provavel=true;r.fonteElenco=elencos[i].fonte;}
     });
   }
   const news=await noticiasDaPartida(sport,base.league,base,{}).catch(()=>[]);
@@ -1108,24 +1117,56 @@ async function getMatch365(sport,id){
         player:'',playerId:'',x:null,y:null})).reverse();})(), sets,
     situacao:{sets}, updatedAt:Date.now() };
 }
+/* Nome de busca sem o marcador de gênero do 365 ("Osaka Marvelous (F)"):
+   com "(F)" a busca do 365scores e do Sofascore volta vazia — era o
+   elenco/recentes vazios do vôlei japonês. Variantes: nome limpo e o
+   token distintivo (Osaka Marvelous = "JT Marvelous" no Sofascore). */
+const nomeLimpoBusca=nome=>String(nome||'').replace(/\s*\((?:F|W|M|fem|masc)\)\s*/gi,' ')
+  .replace(/\s+/g,' ').trim();
+function variantesBusca(nome){
+  const limpo=nomeLimpoBusca(nome);
+  const tokens=normNome(limpo).split(' ').filter(w=>w.length>=4);
+  const vars=[limpo];
+  if(tokens.length>1)vars.push(tokens[tokens.length-1]);
+  if(tokens.length>2)vars.push(tokens[0]+' '+tokens[tokens.length-1]);
+  return [...new Set(vars.filter(Boolean))];
+}
+const generoDoNome=nome=>/\((?:F|W|fem)\)/i.test(nome||'')?'F'
+  :/\((?:M|masc)\)/i.test(nome||'')?'M':'';
+/* Time no Sofascore (handebol/vôlei) por variantes do nome, com gênero e
+   esporte conferidos — token distintivo em comum, sem pegar time errado. */
+async function timesSofascore(sport,nomeTime){
+  const slug={handebol:'handball',volei:'volleyball'}[sport];if(!slug)return [];
+  const UA_DESKTOP={'User-Agent':'Mozilla/5.0'}; // UA completo cai no challenge do Sofascore
+  const genero=generoDoNome(nomeTime);
+  const alvoTokens=normNome(nomeLimpoBusca(nomeTime)).split(' ').filter(w=>w.length>=4);
+  const vistos=new Map();
+  for(const q of variantesBusca(nomeTime)){
+    const busca=await fetchJson(
+      `https://www.sofascore.com/api/v1/search/all?q=${encodeURIComponent(q)}`,
+      7*24*3600*1000,4000,UA_DESKTOP).catch(()=>({results:[]}));
+    for(const r of busca.results||[]){
+      const e=r.entity;
+      if(!e||e.type!==0||!e.sport||e.sport.slug!==slug)continue;
+      if(genero&&e.gender&&e.gender!==genero)continue;
+      const nomeE=normNome((e.name||'')+' '+(e.shortName||''));
+      const pontos=alvoTokens.filter(w=>nomeE.includes(w)).length;
+      if(!pontos)continue;
+      const exato=normNome(nomeLimpoBusca(nomeTime))===normNome(e.name)?3:0;
+      const atual=vistos.get(e.id);
+      if(!atual||pontos+exato>atual.pontos)vistos.set(e.id,{e,pontos:pontos+exato});
+    }
+    if([...vistos.values()].some(x=>x.pontos>=2))break;
+  }
+  return [...vistos.values()].sort((a,b)=>b.pontos-a.pontos).map(x=>x.e);
+}
 /* Elenco pelo Sofascore (API pública) quando o 365 não traz escalação —
    handebol quase nunca traz. Posição real por jogador, sem chutar. */
 async function elencoSofascore(sport,nomeTime){
-  const slug={handebol:'handball',volei:'volleyball'}[sport];if(!slug)return [];
   try{
-    const UA_DESKTOP={'User-Agent':'Mozilla/5.0'}; // UA completo cai no challenge do Sofascore
-    const busca=await fetchJson(
-      `https://www.sofascore.com/api/v1/search/all?q=${encodeURIComponent(nomeTime)}`,
-      7*24*3600*1000,4000,UA_DESKTOP);
-    const norm=s=>normNome(s).replace(/[-–]/g,' ').replace(/\s+/g,' ').trim();
-    const alvo=norm(nomeTime);
-    const tokens=alvo.split(' ').filter(w=>w.length>2);
-    const cand=(busca.results||[]).map(r=>r.entity).filter(e=>e&&e.type===0
-      &&e.sport&&e.sport.slug===slug)
-      .map(e=>({e,pontos:tokens.filter(w=>norm(e.name).includes(w)).length}))
-      .filter(x=>x.pontos>0).sort((a,b)=>b.pontos-a.pontos);
+    const UA_DESKTOP={'User-Agent':'Mozilla/5.0'};
     let jogadores=[];
-    for(const {e} of cand.slice(0,4)){
+    for(const e of (await timesSofascore(sport,nomeTime)).slice(0,4)){
       const j=await fetchJson(`https://www.sofascore.com/api/v1/team/${e.id}/players`,
         24*3600*1000,4000,UA_DESKTOP).catch(()=>({}));
       jogadores=(j.players||[]).map(x=>x.player||x).filter(p=>p&&p.name);
@@ -1139,6 +1180,109 @@ async function elencoSofascore(sport,nomeTime){
     }).sort((a,b)=>(ordemGrupo(sport,a.grupo)-ordemGrupo(sport,b.grupo))
       ||((Number(a.jersey)||99)-(Number(b.jersey)||99)));
   }catch(e){return [];}
+}
+/* Elenco pelo TheSportsDB (reserva do reserva): busca o time pelo nome
+   limpo/variante, confere o esporte e lista os jogadores cadastrados. */
+async function elencoTsdb(sport,nomeTime){
+  const esporteTsdb={handebol:'handball',volei:'volleyball'}[sport];if(!esporteTsdb)return [];
+  const alvoTokens=normNome(nomeLimpoBusca(nomeTime)).split(' ').filter(w=>w.length>=4);
+  let melhor=null;
+  for(const q of variantesBusca(nomeTime)){
+    const j=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchteams.php?t=${encodeURIComponent(q)}`,
+      7*24*3600*1000,4000).catch(()=>({teams:null}));
+    for(const t of j.teams||[]){
+      if(normNome(t.strSport||'')!==esporteTsdb)continue;
+      const pontos=alvoTokens.filter(w=>normNome(t.strTeam||'').includes(w)).length;
+      if(pontos&&(!melhor||pontos>melhor.pontos))melhor={t,pontos};
+    }
+    if(melhor&&melhor.pontos>=2)break;
+  }
+  if(!melhor)return [];
+  const j=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/lookup_all_players.php?id=${melhor.t.idTeam}`,
+    24*3600*1000,4500).catch(()=>({player:null}));
+  return (j.player||[]).filter(p=>p&&p.strPlayer).map(p=>{
+    const cod=p.strPosition||'';
+    return {id:String(p.idPlayer||''),name:p.strPlayer,position:traduzPosicao(sport,cod),
+      grupo:grupoPos(sport,cod),posCod:cod,jersey:p.strNumber||p.intNumber||'',
+      starter:false,headshot:p.strCutout||p.strThumb||'',stats:{}};
+  }).sort((a,b)=>(ordemGrupo(sport,a.grupo)-ordemGrupo(sport,b.grupo))
+    ||((Number(a.jersey)||99)-(Number(b.jersey)||99)));
+}
+/* Elenco pela Wikipédia (última reserva): página do time com quadro
+   "Current squad" — nome, posição e número reais. Só aceita página com
+   token distintivo do time e quadro com posições do esporte. */
+async function elencoWikipedia(sport,nomeTime){
+  const esporteEn={handebol:'handball',volei:'volleyball'}[sport];if(!esporteEn)return [];
+  const posicoes=sport==='volei'
+    ?/(setter|outside hitter|middle blocker|opposite( hitter)?|libero|wing spiker)/i
+    :/(goalkeeper|left wing|right wing|left back|right back|centre back|center back|pivot|line player)/i;
+  const alvoTokens=normNome(nomeLimpoBusca(nomeTime)).split(' ').filter(w=>w.length>=4);
+  const headers={'Api-User-Agent':'JogaeScore/1.0 (placar ao vivo)'};
+  const busca=await fetchJson('https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&formatversion=2&srlimit=8&srsearch='
+    +encodeURIComponent(nomeLimpoBusca(nomeTime)+' '+esporteEn),7*24*3600*1000,4500,headers).catch(()=>null);
+  const titulos=((busca&&busca.query&&busca.query.search)||[]).map(x=>x.title)
+    .map(t=>({t,pontos:alvoTokens.filter(w=>normNome(t).includes(w)).length}))
+    .filter(x=>x.pontos>0).sort((a,b)=>b.pontos-a.pontos).slice(0,3);
+  const limpaCelula=c=>String(c||'')
+    .replace(/\{\{flagicon[^}]*\}\}/gi,' ').replace(/\{\{flag[^}]*\}\}/gi,' ')
+    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g,'$2').replace(/\[\[([^\]]+)\]\]/g,'$1')
+    .replace(/<ref[^>]*>.*?<\/ref>/gi,' ').replace(/<[^>]+>/g,' ')
+    .replace(/\{\{[^}]*\}\}/g,' ').replace(/\(c\)/gi,' ')
+    .replace(/\s+/g,' ').trim();
+  for(const {t} of titulos){
+    const j=await fetchJson('https://en.wikipedia.org/w/api.php?action=parse&prop=wikitext&format=json&formatversion=2&page='
+      +encodeURIComponent(t),24*3600*1000,6000,headers).catch(()=>null);
+    const texto=(j&&j.parse&&j.parse.wikitext)||'';
+    if(!texto||!posicoes.test(texto))continue;
+    /* só a seção do elenco atual, pra não pegar ex-jogador */
+    const secoes=texto.split(/\n==[^=]/);
+    const secao=secoes.find(x=>/current squad|current roster|squad|elenco/i.test(x.slice(0,80))
+      &&posicoes.test(x))||texto;
+    const jogadores=[];const vistos=new Set();
+    const add=(nome,posicao,numero)=>{
+      nome=limpaCelula(nome);
+      if(!nome||nome.length<4||vistos.has(normNome(nome)))return;
+      if(!/^[A-ZÀ-Þ]/.test(nome)||/\d{4}|coach|manager/i.test(nome))return;
+      vistos.add(normNome(nome));
+      jogadores.push({id:'wiki-'+normNome(nome).replace(/ /g,'-'),name:nome,
+        position:traduzPosicao(sport,limpaCelula(posicao)),grupo:'',posCod:'',
+        jersey:String(numero||'').replace(/\D/g,''),starter:false,headshot:'',stats:{}});
+    };
+    /* template de elenco: {{... roster player | no=1 | name=... | pos=...}} */
+    for(const m of secao.matchAll(/\{\{[^}]*roster[^}]*\}\}/gi)){
+      const params={};
+      for(const pm of m[0].matchAll(/\|\s*(\w+)\s*=\s*([^|}]+)/g))params[pm[1].toLowerCase()]=pm[2];
+      if(params.name&&posicoes.test(params.pos||params.position||''))
+        add(params.name,params.pos||params.position,params.no||params.number||params.num);
+    }
+    /* tabela wikitext: | número || nome || posição || ... */
+    for(const linha of secao.split('\n')){
+      if(!linha.includes('||')||!posicoes.test(linha))continue;
+      const celulas=linha.replace(/^\|/,'').split('||').map(c=>c.trim().replace(/^(align|style|class|width|bgcolor|colspan|rowspan)[^|]*\|/i,''));
+      const idxPos=celulas.findIndex(c=>posicoes.test(limpaCelula(c)));
+      if(idxPos<1)continue;
+      const numero=(celulas[0].match(/\d+/)||[])[0]||'';
+      add(celulas[idxPos-1],celulas[idxPos],numero);
+    }
+    /* tabela célula por linha:
+       |-
+       | align="center" |1
+       | {{flagicon|JPN}} [[Nome]]
+       | align="center" |Middle Blocker */
+    for(const bloco of secao.split(/\n\|-/)){
+      const celulas=bloco.split('\n').map(l=>l.trim())
+        .filter(l=>l.startsWith('|')&&!l.startsWith('|}')&&!l.startsWith('|-'))
+        .map(l=>l.replace(/^\|/,'').trim()
+          .replace(/^(align|style|class|width|bgcolor|colspan|rowspan)[^|]*\|/i,''));
+      const idxPos=celulas.findIndex(c=>posicoes.test(limpaCelula(c)));
+      if(idxPos<1)continue;
+      const numero=(celulas[0].match(/\d+/)||[])[0]||'';
+      add(celulas[idxPos-1],celulas[idxPos],numero);
+    }
+    if(jogadores.length>=6)
+      return jogadores.sort((a,b)=>((Number(a.jersey)||99)-(Number(b.jersey)||99)));
+  }
+  return [];
 }
 /* Partida de tênis individual + lances do 365scores quando existirem */
 async function getMatchTenis(league,id){
@@ -1856,14 +2000,24 @@ function rowsEspn(events,teamId,league){
         result:gf>ga?'V':gf<ga?'D':'E',fonte:'ESPN'};
     }).filter(r=>r.gf!==null&&r.ga!==null);
 }
-async function recent365(sport,name){
-  if(!name||name==='—')return [];
-  const busca=await fetchJson(`https://webws.365scores.com/web/search/?appTypeId=5&langId=1&timezoneName=America/Boa_Vista&query=${encodeURIComponent(name)}`,60*60*1000,3500);
-  const alvo=normNome(name);
-  const cand=(busca.competitors||[]).filter(c=>c.sportId===SPORT365[sport]);
-  const comp=cand.find(c=>normNome(c.name)===alvo)||cand.find(c=>normNome(c.longName||'')===alvo)
-    ||cand.find(c=>alvo.includes(normNome(c.name))||normNome(c.name).includes(alvo))||cand[0];
-  if(!comp)return [];
+async function recent365(sport,name,compId){
+  /* handebol/vôlei: o id do time já é o competitor do 365 — usa direto,
+     sem depender da busca por nome (que volta vazia com "(F)") */
+  let comp=compId?{id:compId}:null;
+  if(!comp){
+    if(!name||name==='—')return [];
+    const alvo=normNome(nomeLimpoBusca(name));
+    for(const q of variantesBusca(name)){
+      const busca=await fetchJson(`https://webws.365scores.com/web/search/?appTypeId=5&langId=31&timezoneName=America/Boa_Vista&query=${encodeURIComponent(q)}`,60*60*1000,3500).catch(()=>({competitors:[]}));
+      const cand=(busca.competitors||[]).filter(c=>c.sportId===SPORT365[sport]);
+      comp=cand.find(c=>normNome(nomeLimpoBusca(c.name))===alvo)
+        ||cand.find(c=>alvo.includes(normNome(nomeLimpoBusca(c.name)))
+          ||normNome(nomeLimpoBusca(c.name)).includes(alvo))
+        ||(q===nomeLimpoBusca(name)?cand[0]:null);
+      if(comp)break;
+    }
+    if(!comp)return [];
+  }
   const fmt=d=>`${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
   const rows=[];
   for(let lote=0;lote<3&&rows.length<8;lote++){ // até 540 dias pra trás se precisar
@@ -1871,12 +2025,15 @@ async function recent365(sport,name){
   for(let i=lote*6;i<lote*6+6;i++){const fim=new Date(Date.now()-i*30*864e5);const ini=new Date(fim.getTime()-30*864e5);
     janelas.push([ini,fim]);}
   const partes=await Promise.allSettled(janelas.map(([ini,fim])=>fetchJson(
-    `https://webws.365scores.com/web/games/?appTypeId=5&langId=1&timezoneName=America/Boa_Vista&competitors=${comp.id}&startDate=${fmt(ini)}&endDate=${fmt(fim)}`,30*60*1000,3500)));
+    `https://webws.365scores.com/web/games/?appTypeId=5&langId=31&timezoneName=America/Boa_Vista&competitors=${comp.id}&startDate=${fmt(ini)}&endDate=${fmt(fim)}`,30*60*1000,3500)));
   for(const parte of partes){
     if(parte.status!=='fulfilled')continue;
     for(const g of parte.value.games||[]){
       const h=g.homeCompetitor||{},a=g.awayCompetitor||{};
       if(h.score==null||a.score==null||h.score<0||a.score<0)continue; // só encerrado
+      /* jogo de hoje ainda rolando não é "última partida" */
+      if(!/fim|encerrad|final/i.test((g.statusText||'')+' '+(g.shortStatusText||''))
+        &&Date.now()-new Date(g.startTime).getTime()<5*3600e3)continue;
       const souCasa=String(h.id)===String(comp.id);
       const gf=souCasa?h.score:a.score,ga=souCasa?a.score:h.score;
       rows.push({id:'365-'+g.id,league:g.competitionDisplayName||'',date:g.startTime,gf,ga,home:souCasa,
@@ -1889,9 +2046,36 @@ async function recent365(sport,name){
   }
   return rows;
 }
+/* Recentes pelo Sofascore (handebol/vôlei): últimos jogos do time quando
+   o 365 não entrega — últimas 10 nunca vazias havendo fonte. */
+async function recentSofascore(sport,name){
+  if(sport!=='handebol'&&sport!=='volei')return [];
+  const UA_DESKTOP={'User-Agent':'Mozilla/5.0'};
+  for(const e of (await timesSofascore(sport,name)).slice(0,2)){
+    const j=await fetchJson(`https://www.sofascore.com/api/v1/team/${e.id}/events/last/0`,
+      30*60*1000,4500,UA_DESKTOP).catch(()=>({events:[]}));
+    const rows=(j.events||[]).filter(ev=>ev.status&&ev.status.type==='finished'
+      &&ev.homeScore&&ev.homeScore.display!=null&&ev.awayScore&&ev.awayScore.display!=null)
+      .map(ev=>{
+        const souCasa=String(ev.homeTeam.id)===String(e.id);
+        const gf=souCasa?ev.homeScore.display:ev.awayScore.display;
+        const ga=souCasa?ev.awayScore.display:ev.homeScore.display;
+        const lado=t=>({id:String(t.id||''),name:t.name||'',abbr:t.nameCode||'',logo:'',
+          score:t===ev.homeTeam?ev.homeScore.display:ev.awayScore.display});
+        return {id:'',league:(ev.tournament||{}).name||'',
+          date:new Date(ev.startTimestamp*1000).toISOString(),gf,ga,home:souCasa,
+          opp:souCasa?ev.awayTeam.name:ev.homeTeam.name,
+          oppId:String((souCasa?ev.awayTeam:ev.homeTeam).id||''),oppLogo:'',
+          casa:lado(ev.homeTeam),fora:lado(ev.awayTeam),
+          result:gf>ga?'V':gf<ga?'D':'E',fonte:'Sofascore'};
+      });
+    if(rows.length)return rows;
+  }
+  return [];
+}
 async function recentTsdb(name){
   if(!name||name==='—')return [];
-  const j=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchteams.php?t=${encodeURIComponent(name)}`,60*60*1000,3500).catch(()=>({teams:null}));
+  const j=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchteams.php?t=${encodeURIComponent(nomeLimpoBusca(name))}`,60*60*1000,3500).catch(()=>({teams:null}));
   const t=(j.teams||[])[0];if(!t)return [];
   const e=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/eventslast.php?id=${t.idTeam}`,30*60*1000,3500).catch(()=>({results:null}));
   return (e.results||[]).filter(x=>x.intHomeScore!=null&&x.intAwayScore!=null).map(x=>{
@@ -1903,7 +2087,7 @@ async function recentTsdb(name){
 }
 const recentEmAndamento=new Map(); // mesmo time pedido 2x = uma busca só
 async function teamRecent(sport,league,teamId,name){
-  const key=`recent4:${sport}:${league}:${teamId}:${normNome(name)}`;
+  const key=`recent5:${sport}:${league}:${teamId}:${normNome(name)}`;
   const hit=cacheGet(key);if(hit)return hit;
   if(recentEmAndamento.has(key))return recentEmAndamento.get(key);
   const trabalho=(async()=>{
@@ -1931,10 +2115,14 @@ async function teamRecent(sport,league,teamId,name){
         partes.forEach((parte,i)=>{
           if(parte.status==='fulfilled')juntar(rowsEspn(parte.value.events,teamId,outras[i]),'ESPN');});
       }
-      if(estado.rows.length<8&&name){
-        // 365scores e TheSportsDB ao mesmo tempo, não um depois do outro
-        const [r365,rts]=await Promise.allSettled([recent365(sport,name),recentTsdb(name)]);
+      if(estado.rows.length<8&&(name||teamId)){
+        /* 365scores (por id no handebol/vôlei), Sofascore e TheSportsDB
+           ao mesmo tempo — últimas 10 buscando em todo canto */
+        const id365=(sport==='handebol'||sport==='volei')&&teamId?teamId:null;
+        const [r365,rsofa,rts]=await Promise.allSettled([
+          recent365(sport,name,id365),recentSofascore(sport,name),recentTsdb(name)]);
         if(r365.status==='fulfilled')juntar(r365.value,'365scores');
+        if(rsofa.status==='fulfilled')juntar(rsofa.value,'Sofascore');
         if(rts.status==='fulfilled')juntar(rts.value,'TheSportsDB');
       }
     };
@@ -1943,13 +2131,21 @@ async function teamRecent(sport,league,teamId,name){
        nunca infinita). O que chegar depois entra no cache da fonte. */
     let estourou=false;
     await Promise.race([buscar(),new Promise(r=>setTimeout(()=>{estourou=true;r();},7000))]);
-    const vistos=new Set();
-    const rows=estado.rows.filter(r=>{const k=`${String(r.date).slice(0,10)}|${normNome(r.opp)}|${r.gf}x${r.ga}`;
-      if(vistos.has(k))return false;vistos.add(k);return true;})
-      .sort((a,b)=>new Date(a.date)-new Date(b.date)).slice(-20);
-    const out={recent:rows,fontes:estado.fontes};
+    /* dedupe entre fontes: mesmo adversário+placar em até 36h é o mesmo
+       jogo (365 no fuso daqui, Sofascore em UTC virando o dia) */
+    const rows=[];
+    for(const r of estado.rows.slice().sort((a,b)=>new Date(a.date)-new Date(b.date))){
+      const chave=normNome(nomeLimpoBusca(r.opp)).replace(/ /g,'')+'|'+r.gf+'x'+r.ga;
+      if(rows.some(x=>(x._chave===chave||x._chave.endsWith(chave)||chave.endsWith(x._chave))
+        &&x.fonte!==r.fonte
+        &&Math.abs(new Date(x.date)-new Date(r.date))<36*3600e3))continue;
+      rows.push({...r,_chave:chave});
+    }
+    rows.forEach(r=>delete r._chave);
+    const rowsFinal=rows.slice(-20);
+    const out={recent:rowsFinal,fontes:estado.fontes};
     // estourou o teto: cache curto pra tentar de novo logo; completo: 10min
-    return cacheSet(key,out,estourou?60*1000:(rows.length?10*60*1000:60*1000));
+    return cacheSet(key,out,estourou?60*1000:(rowsFinal.length?10*60*1000:60*1000));
   })();
   recentEmAndamento.set(key,trabalho);
   try{return await trabalho;}finally{recentEmAndamento.delete(key);}
