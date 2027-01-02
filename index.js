@@ -41,25 +41,41 @@ function cacheGet(k){ const e=cache.get(k); if(!e) return null; if(Date.now()>e.
 function cacheSet(k,v,ttlMs){ if(ttlMs>0) cache.set(k,{v,exp:Date.now()+ttlMs}); return v; }
 
 const lastGood = new Map(); // última resposta boa por URL: liga que falha não some da lista
+/* Busca igual já em voo é reaproveitada: clique rápido + tick de 1s +
+   várias telas pedindo a mesma URL não multiplicam chamada na fonte
+   (era parte da lentidão que fazia a navegação travar). */
+const emVoo = new Map();
+function dedupe(url,fn){
+  if(emVoo.has(url)) return emVoo.get(url);
+  const p=fn();
+  emVoo.set(url,p);
+  const limpar=()=>{ if(emVoo.get(url)===p) emVoo.delete(url); };
+  p.then(limpar,limpar);
+  return p;
+}
 async function fetchJson(url, ttlMs=30000, timeoutMs=9000, headersExtra){
   const hit = cacheGet(url); if(hit) return hit;
-  try{
-    const r = await fetch(url,{headers:{'User-Agent':UA,'Accept':'application/json',...(headersExtra||{})},signal:AbortSignal.timeout(timeoutMs)});
-    if(!r.ok) throw new Error('HTTP '+r.status+' '+url);
-    const j = await r.json();
-    lastGood.set(url,j);
-    return cacheSet(url,j,ttlMs);
-  }catch(e){
-    if(lastGood.has(url)) return lastGood.get(url); // serve a última boa, sem piscar/sumir
-    throw e;
-  }
+  return dedupe(url,async()=>{
+    try{
+      const r = await fetch(url,{headers:{'User-Agent':UA,'Accept':'application/json',...(headersExtra||{})},signal:AbortSignal.timeout(timeoutMs)});
+      if(!r.ok) throw new Error('HTTP '+r.status+' '+url);
+      const j = await r.json();
+      lastGood.set(url,j);
+      return cacheSet(url,j,ttlMs);
+    }catch(e){
+      if(lastGood.has(url)) return lastGood.get(url); // serve a última boa, sem piscar/sumir
+      throw e;
+    }
+  });
 }
 async function fetchText(url, ttlMs=0, timeoutMs=9000){
   const hit = cacheGet(url); if(hit) return hit;
-  const r = await fetch(url,{headers:{'User-Agent':UA,'Accept-Language':'pt-BR,pt;q=0.9,en;q=0.8'},signal:AbortSignal.timeout(timeoutMs)});
-  if(!r.ok) throw new Error('HTTP '+r.status);
-  const t = await r.text();
-  return cacheSet(url,t,ttlMs);
+  return dedupe('txt:'+url,async()=>{
+    const r = await fetch(url,{headers:{'User-Agent':UA,'Accept-Language':'pt-BR,pt;q=0.9,en;q=0.8'},signal:AbortSignal.timeout(timeoutMs)});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const t = await r.text();
+    return cacheSet(url,t,ttlMs);
+  });
 }
 const espn = (sport,league,rest,ttl,timeoutMs)=>fetchJson(
   `https://site.api.espn.com/apis/site/v2/sports/${SPORTS[sport].espn}/${league}/${rest}`+
@@ -213,7 +229,8 @@ async function getMatches(sport, dateStr){
   const results=await Promise.allSettled(S.leagues.map(async ([league,name],i)=>{
     const j=await espn(sport,league,`scoreboard?dates=${ymd}&limit=100`, 1000);
     const ligaEspn=(j.leagues&&j.leagues[0])||{};
-    const logo=logoDosLogos(ligaEspn.logos)||await logoLiga(sport,league,name);
+    const logo=logoDosLogos(ligaEspn.logos)
+      ||await Promise.race([logoLiga(sport,league,name),new Promise(r=>setTimeout(()=>r(''),700))]);
     return (j.events||[]).map(ev=>matchOf(ev,sport,league,name,i,logo));
   }));
   let matches=[];
@@ -1159,6 +1176,24 @@ async function getMatch(sport,league,id){
   const leagueName=((SPORTS[sport]||{}).leagues||[]).find(l=>l[0]===league)?.[1]||league;
   const base=matchOf({id, date:comp.date, competitions:[comp], status:comp.status, name:(s.header||{}).name},sport,league,leagueName,0);
   const gi=s.gameInfo||{};
+  /* Enriquecimento disparado JÁ, em paralelo com a montagem do elenco:
+     sequencial, abrir a partida somava summary + elenco + teto do
+     enriquecimento (2,7-4,9s medidos) — clique parecia travado. */
+  const comTeto=(p,ms,fallback)=>Promise.race([p.catch(()=>fallback),
+    new Promise(r=>setTimeout(()=>r(fallback),ms))]);
+  const teto=base.state==='in'?900:base.state==='pre'?3000:2000;
+  const venueNomeCedo=(gi.venue&&gi.venue.fullName)||base.venue||'';
+  const cidadeCedo=(gi.venue&&gi.venue.address&&gi.venue.address.city)||'';
+  const paisCedo=(gi.venue&&gi.venue.address&&gi.venue.address.country)||'';
+  const enriquecimento=Promise.all([
+    comTeto(noticiasDaPartida(sport,league,base,s),teto,[]),
+    comTeto(detalhes365(sport,base),teto,{officials:[],capacity:null,venue:'',injuries:[],tv:[],shots:[],plays:[],stages:[]}),
+    comTeto(climaDaPartida(sport,cidadeCedo,paisCedo,base.date),teto,''),
+    comTeto(logoLiga(sport,league,base.leagueName),teto,''),
+    venueNomeCedo?comTeto(fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchvenues.php?v=${encodeURIComponent(venueNomeCedo)}`,7*24*3600*1000,3000)
+      .then(j=>{const v=(j.venues||[])[0];return (v&&(v.strThumb||v.strFanart1))||'';}),Math.min(teto,2500),''):'',
+    comTeto(transmissaoDaPartida(sport,league,id,base,s,[]),teto,[]),
+  ]);
   /* ORDEM MANDANTE/VISITANTE: o boxscore da ESPN vem [visitante, mandante]
      nos esportes americanos (basquete/FA/hóquei/beisebol) e [mandante,
      visitante] no futebol — assumir a ordem crua invertia estatísticas,
@@ -1322,25 +1357,7 @@ async function getMatch(sport,league,id){
   const venueNome=(gi.venue&&gi.venue.fullName)||base.venue||'';
   const cidade=(gi.venue&&gi.venue.address&&gi.venue.address.city)||'';
   const pais=(gi.venue&&gi.venue.address&&gi.venue.address.country)||'';
-  /* Enriquecimento em PARALELO com teto: 365scores (árbitro/capacidade/
-     desfalques), transmissão BR+fora, clima, logo da liga, foto do estádio
-     e notícias. O que estourar o teto entra no próximo ciclo de 1s pelo
-     cache — a tela nunca espera por isso. */
-  const comTeto=(p,ms,fallback)=>Promise.race([p.catch(()=>fallback),
-    new Promise(r=>setTimeout(()=>r(fallback),ms))]);
-  /* Teto CURTO no ao vivo: notícia/árbitro/transmissão não podem segurar
-     placar e relógio por 4-5s (era a atualização lenta + relógio pulando).
-     O que não chegar agora entra no próximo ciclo de 1s pelo cache. */
-  const teto=base.state==='in'?900:4500;
-  const [news,det365,clima,leagueLogo,venueImage,broadcastBase]=await Promise.all([
-    comTeto(noticiasDaPartida(sport,league,base,s),teto,[]),
-    comTeto(detalhes365(sport,base),teto,{officials:[],capacity:null,venue:'',injuries:[],tv:[],shots:[],plays:[],stages:[]}),
-    comTeto(climaDaPartida(sport,cidade,pais,base.date),teto,''),
-    comTeto(logoLiga(sport,league,base.leagueName),teto,''),
-    venueNome?comTeto(fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchvenues.php?v=${encodeURIComponent(venueNome)}`,7*24*3600*1000,3000)
-      .then(j=>{const v=(j.venues||[])[0];return (v&&(v.strThumb||v.strFanart1))||'';}),Math.min(teto,2500),''):'',
-    comTeto(transmissaoDaPartida(sport,league,id,base,s,[]),teto,[]),
-  ]);
+  const [news,det365,clima,leagueLogo,venueImage,broadcastBase]=await enriquecimento;
   base.leagueLogo=leagueLogo||base.leagueLogo||'';
   /* Posição exata e titular/reserva do 365scores por cima do genérico da
      ESPN (basquete G/F vira Armador/Ala-armador/Ala/Ala-pivô/Pivô de
@@ -1973,7 +1990,8 @@ async function getTeam(sport,league,id,season){
     }
   }
   const nomeLiga=((SPORTS[sport]||{}).leagues||[]).find(l=>l[0]===league)?.[1]||league;
-  const logoDaLiga=await logoLiga(sport,league,nomeLiga);
+  const logoDaLiga=await Promise.race([logoLiga(sport,league,nomeLiga),
+    new Promise(r=>setTimeout(()=>r(''),700))]);
   const matches=events.map(ev=>matchOf(ev,sport,league,nomeLiga,0,logoDaLiga));
   const roster=((rosterJ.status==='fulfilled'&&rosterJ.value.athletes)||[]).map(a=>({
     id:String(a.id),name:a.displayName,position:posPt(sport,(a.position||{}).abbreviation||''),grupo:grupoPos(sport,(a.position||{}).abbreviation||''),jersey:a.jersey||'',
@@ -1996,6 +2014,9 @@ async function searchAll(q){
   /* ESPN: busca nos elencos de times das ligas principais (cache 1h) */
   const ligasBusca=[['futebol','bra.1'],['futebol','eng.1'],['futebol','esp.1'],['basquete','nba'],['futebol-americano','nfl'],['hoquei','nhl'],['beisebol','mlb']];
   const ql=q.toLowerCase();
+  /* TheSportsDB em paralelo com a ESPN, não depois dela */
+  const tsdbTimes=fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchteams.php?t=${encodeURIComponent(q)}`,10*60*1000).catch(()=>({teams:null}));
+  const tsdbJogadores=fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p=${encodeURIComponent(q)}`,10*60*1000).catch(()=>({player:null}));
   await Promise.allSettled(ligasBusca.map(async ([sport,league])=>{
     const j=await espn(sport,league,'teams?limit=100',60*60*1000);
     const teams=((((j.sports||[])[0]||{}).leagues||[])[0]||{}).teams||[];
@@ -2004,13 +2025,13 @@ async function searchAll(q){
         const rot=(SPORTS[sport].leagues.find(l=>l[0]===league)||[])[1]||league;
         out.push({kind:'team',name:tm.displayName,league,leagueLabel:rot,sport,logo:(tm.logos&&tm.logos[0]&&tm.logos[0].href)||'',id:String(tm.id),country:''});}}
   }));
-  const j=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchteams.php?t=${encodeURIComponent(q)}`,10*60*1000).catch(()=>({teams:null}));
+  const j=await tsdbTimes;
   const LIGA_PT={'Brazilian Serie A':'Brasileirão Série A','Brazilian Serie B':'Brasileirão Série B','English Premier League':'Premier League','Spanish La Liga':'La Liga','Italian Serie A':'Serie A (Itália)','German Bundesliga':'Bundesliga','French Ligue 1':'Ligue 1'};
   for(const t of (j.teams||[]).slice(0,12)){
     if(out.some(x=>x.kind==='team'&&normNome(x.name)===normNome(t.strTeam)))continue; // sem duplicar o que a ESPN já trouxe
     out.push({kind:'team',name:t.strTeam,league:t.strLeague||'',leagueLabel:LIGA_PT[t.strLeague]||t.strLeague||'',
     sport:t.strSport||'',logo:t.strBadge||'',id:String(t.idTeam),tsdb:true,country:t.strCountry||''});}
-  const p=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p=${encodeURIComponent(q)}`,10*60*1000).catch(()=>({player:null}));
+  const p=await tsdbJogadores;
   for(const pl of (p.player||[]).slice(0,8)) out.push({kind:'player',name:pl.strPlayer,team:pl.strTeam||'',
     sport:pl.strSport||'',logo:pl.strCutout||pl.strThumb||'',id:String(pl.idPlayer),tsdb:true});
   return { results:out };
@@ -2258,9 +2279,15 @@ async function handler(req,res){
   try{
     if(p==='/api/health') return send(res,200,JSON.stringify({ok:true,app:'JogaêScore',banco:conta.temBanco(),time:Date.now()}));
     if(p==='/api/sports'){
-      const sports=await Promise.all(Object.entries(SPORTS).map(async ([id,s])=>({id,label:s.label,
-        leagues:await Promise.all(s.leagues.map(async ([lid,name])=>({id:lid,name,
-          logo:await Promise.race([logoLiga(id,lid,name),new Promise(r=>setTimeout(()=>r(''),2500))])})))})));
+      /* montado uma vez e cacheado: montar logo de todas as ligas a cada
+         abertura levava ~2,5s e segurava o boot do app */
+      const sports=await dedupe('sports:montado',async()=>{
+        const hit=cacheGet('sports:montado'); if(hit) return hit;
+        const montado=await Promise.all(Object.entries(SPORTS).map(async ([id,s])=>({id,label:s.label,
+          leagues:await Promise.all(s.leagues.map(async ([lid,name])=>({id:lid,name,
+            logo:await Promise.race([logoLiga(id,lid,name),new Promise(r=>setTimeout(()=>r(''),2500))])})))})));
+        return cacheSet('sports:montado',montado,6*3600*1000);
+      });
       return send(res,200,JSON.stringify({sports}));
     }
     if(p==='/api/matches') return send(res,200,JSON.stringify(await getMatches(q.get('sport')||'futebol', q.get('date')||new Date().toISOString().slice(0,10))));
