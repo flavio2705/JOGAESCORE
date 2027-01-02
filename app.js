@@ -896,7 +896,7 @@ function campoSvg(m,plays,shots,d){
     <path d="M${x+dir*15} ${y} l${-dir*4.5} -2.6 v5.2 Z" stroke="none"/></g>`:'';
   switch(m.sport){
   case 'futebol-americano':{
-    fundo=faixas('#14532d','#166534',12)
+    fundo=faixas('#1d4ed8','#166534',12)
       +`<rect x="0" width="10" height="62" fill="#1e3a8a"/><rect x="90" width="10" height="62" fill="#7f1d1d"/>
         <text x="5" y="31" class="endzone-txt" transform="rotate(-90 5 31)">${esc(abH)}</text>
         <text x="95" y="31" class="endzone-txt" transform="rotate(90 95 31)">${esc(abA)}</text>`;
@@ -1003,7 +1003,7 @@ function campoSvg(m,plays,shots,d){
     chip=pos.ataque?chipTime('Bola com',pos.ataque==='home'?m.home:m.away):'';
     break;}
   case 'rugby':{
-    fundo=faixas('#14532d','#166534',12)
+    fundo=faixas('#1d4ed8','#166534',12)
       +`<rect x="0" width="8" height="62" fill="#1e3a8a" opacity=".85"/><rect x="92" width="8" height="62" fill="#7f1d1d" opacity=".85"/>
         <text x="4" y="31" class="endzone-txt" transform="rotate(-90 4 31)">${esc(abH)}</text>
         <text x="96" y="31" class="endzone-txt" transform="rotate(90 96 31)">${esc(abA)}</text>`;
@@ -1021,7 +1021,7 @@ function campoSvg(m,plays,shots,d){
     chip=pos.ataque?chipTime('Bola com',pos.ataque==='home'?m.home:m.away):'';
     break;}
   default:{ // futebol
-    fundo=faixas('#14532d','#166534',10);
+    fundo=faixas('#1d4ed8','#166534',10);
     linhas=`<g stroke="${W}" fill="none" stroke-width=".7">
       <rect x="2" y="2" width="96" height="58"/><line x1="50" y1="2" x2="50" y2="60"/>
       <circle cx="50" cy="31" r="8.5"/><rect x="2" y="14" width="14" height="34"/><rect x="84" y="14" width="14" height="34"/>
@@ -1158,10 +1158,22 @@ function htmlStats(d){
     {classe:'cartao-lista cartao-stats',
      tituloHtml:'Estatísticas · '+nomeTimeHtml(d.match.home,d.match.home.abbr||'')+' × '+nomeTimeHtml(d.match.away,d.match.away.abbr||'')});
 }
-function fotoJogador(p){
+/* Iniciais coloridas como fundo da foto: enquanto o proxy busca em todo
+   canto (ESPN/TheSportsDB/Wikipédia/365scores), aparece a inicial do
+   jogador sobre cor — nunca círculo branco vazio. Quando a foto chega,
+   o fundo sai (headshot transparente não mostra a inicial por trás). */
+function iniciaisBg(nome){
+  const ini=(nome||'?').trim().split(/\s+/).map(x=>x[0]).slice(0,2).join('').toUpperCase()||'?';
+  const cores=['#1d4ed8','#1e3a5f','#7c2d12','#4a044e','#713f12','#134e4a','#581c87','#7f1d1d'];
+  let h=0;for(const c of (nome||''))h=(h*31+c.charCodeAt(0))>>>0;
+  const svg=`<svg xmlns='http://www.w3.org/2000/svg' width='96' height='96'><rect width='96' height='96' fill='${cores[h%cores.length]}'/><text x='48' y='60' font-family='Archivo,Arial,sans-serif' font-size='36' font-weight='800' fill='#fff' text-anchor='middle'>${ini}</text></svg>`;
+  /* aspas simples no url(): as duplas fechariam o atributo style */
+  return `background-image:url('data:image/svg+xml,${encodeURIComponent(svg).replace(/'/g,'%27')}');background-size:cover;background-position:center`;
+}
+function fotoJogador(p,eager){
   const ini=esc((p.name||'?').trim().split(/\s+/).map(x=>x[0]).slice(0,2).join('').toUpperCase());
   const src='/api/foto-jogador?name='+encodeURIComponent(p.name||'')+'&id='+encodeURIComponent(p.id||'')+'&sport='+encodeURIComponent(S.sport||'futebol');
-  return `<img src="${src}" alt="" loading="lazy" onerror="this.outerHTML='<span class=sem-foto>${ini}</span>'">`;
+  return `<img class="foto-jogador" src="${src}" alt="" loading="${eager?'eager':'lazy'}" style="${iniciaisBg(p.name)}" onload="this.style.backgroundImage='none'" onerror="this.outerHTML='<span class=sem-foto>${ini}</span>'">`;
 }
 /* Lado do jogador na linha: código da posição diz esquerda/direita
    (LB/LM/PE... à esquerda, RB/RM/PD... à direita, -L/-R idem). */
@@ -1207,14 +1219,108 @@ function pontoCampo(p,x,y){
   const st=p.stats||{};
   const gol=Number(st.totalGoals||0)>0, cartao=Number(st.redCards||0)>0?'vermelho':Number(st.yellowCards||0)>0?'amarelo':'';
   return `<button class="ponto-campo" data-jogador="${esc(p.name)}" title="${esc(p.name)}" style="left:${x}%;top:${y}%">
-    <span class="ponto-foto">${fotoJogador(p)}${gol?'<i class="selo-gol">⚽</i>':''}${cartao?`<i class="selo-cartao ${cartao}"></i>`:''}${p.jersey?`<i class="selo-num">${esc(p.jersey)}</i>`:''}</span>
+    <span class="ponto-foto">${fotoJogador(p,true)}${gol?'<i class="selo-gol">⚽</i>':''}${cartao?`<i class="selo-cartao ${cartao}"></i>`:''}${p.jersey?`<i class="selo-num">${esc(p.jersey)}</i>`:''}</span>
     <small class="${p.name.split(/\s+/).slice(-1)[0].length>10?'nome-longo':''}">${esc(p.name.split(/\s+/).slice(-1)[0])}</small></button>`;
 }
-function campinhoEscalacao(d){
-  const [rh,ra]=d.rosters||[];
-  const metade=(r,inverter)=>{
-    if(!r)return '';
-    const titulares=r.roster.filter(p=>p.starter);
+/* Escalação posicionada na quadra/campo do esporte (padrão interno):
+   titulares com foto, número e nome no lugar da posição, igual ao
+   futebol — nada de só lista de nomes. */
+const SLOTS_ESCALACAO={
+  basquete:{min:5,titulo:'Escalação na quadra',slots:{
+    PG:[50,38],SG:[79,27],SF:[21,27],PF:[69,13],C:[50,9],G:[50,38],F:[21,27],A:[21,27]}},
+  hoquei:{min:6,titulo:'Escalação no gelo',slots:{
+    G:[50,7],GK:[50,7],D:[32,17],LD:[32,17],RD:[68,17],LW:[20,35],C:[50,39],RW:[80,35],F:[50,39],W:[20,35]}},
+  'futebol-americano':{min:11,titulo:'Ataque em campo',denso:true,slots:{
+    QB:[50,32],RB:[50,43],FB:[50,43],WR:[11,17],TE:[65,15],
+    OL:[33,13],OT:[25,13],OG:[42,13],G:[42,13],C:[50,13]}},
+  beisebol:{min:8,titulo:'Escalação no campo',slots:{
+    C:[50,7],P:[50,24],SP:[50,24],'1B':[73,19],'2B':[61,31],SS:[39,31],'3B':[27,19],
+    LF:[16,43],CF:[50,47],RF:[84,43],OF:[50,47],IF:[39,31],DH:[86,7]}},
+  handebol:{min:7,titulo:'Escalação na quadra',slots:{
+    GK:[50,6],G:[50,6],LW:[10,15],RW:[90,15],LB:[29,27],RB:[71,27],CB:[50,34],PV:[50,16],P:[50,16]}},
+  volei:{min:6,titulo:'Escalação na quadra',slots:{
+    S:[72,15],OP:[72,33],O:[72,33],OH:[28,15],MB:[50,13],L:[50,37],LI:[50,37]}},
+};
+const SLOTS_RUGBY={1:[37,13],2:[50,11],3:[63,13],4:[42,21],5:[58,21],6:[27,27],7:[73,27],
+  8:[50,31],9:[46,37],10:[56,40],11:[10,43],12:[37,44],13:[63,44],14:[90,43],15:[50,47]};
+function superficieEscalacao(sport){
+  const W='rgba(255,255,255,.55)';
+  const base=(inner,extra='')=>`<svg class="campo-linhas" viewBox="0 0 100 160" preserveAspectRatio="none" aria-hidden="true"><g stroke="${W}" fill="none" stroke-width=".7">${inner}</g>${extra}</svg>`;
+  switch(sport){
+    case 'basquete':return base(
+      `<rect x="3" y="5" width="94" height="150"/><line x1="3" y1="80" x2="97" y2="80"/>
+       <rect x="34" y="5" width="32" height="27"/><rect x="34" y="128" width="32" height="27"/>
+       <path d="M14 5 L14 22 A38 38 0 0 0 86 22 L86 5"/>
+       <path d="M14 155 L14 138 A38 38 0 0 1 86 138 L86 155"/>`,
+      `<circle cx="50" cy="15" r="3" fill="none" stroke="#f97316" stroke-width="1.2"/>
+       <circle cx="50" cy="145" r="3" fill="none" stroke="#f97316" stroke-width="1.2"/>`)
+      +'<span class="circulo-central" aria-hidden="true"></span>';
+    case 'hoquei':return base(
+      `<rect x="3" y="5" width="94" height="150"/>
+       <line x1="3" y1="80" x2="97" y2="80" stroke="#dc2626" stroke-width="1.6"/>
+       <line x1="3" y1="52" x2="97" y2="52" stroke="#2563eb" stroke-width="2.4"/>
+       <line x1="3" y1="108" x2="97" y2="108" stroke="#2563eb" stroke-width="2.4"/>
+       <circle cx="24" cy="28" r="9"/><circle cx="76" cy="28" r="9"/>
+       <circle cx="24" cy="132" r="9"/><circle cx="76" cy="132" r="9"/>
+       <path d="M40 5 A10 10 0 0 0 60 5"/><path d="M40 155 A10 10 0 0 1 60 155"/>`,
+      `<circle cx="50" cy="80" r="1" fill="#2563eb"/>`)
+      +'<span class="circulo-central azul" aria-hidden="true"></span>';
+    case 'futebol-americano':{
+      let jardas='';for(let y=21;y<160;y+=16)jardas+=`<line x1="3" y1="${y}" x2="97" y2="${y}"/>`;
+      let hash='';for(let y=13;y<160;y+=8)hash+=`<line x1="42" y1="${y}" x2="46" y2="${y}"/><line x1="54" y1="${y}" x2="58" y2="${y}"/>`;
+      return base(`<rect x="3" y="5" width="94" height="150"/>${jardas}${hash}
+        <line x1="3" y1="80" x2="97" y2="80" stroke-width="1.2"/>`,
+        `<rect x="3" y="5" width="94" height="16" fill="rgba(30,58,138,.55)"/>
+         <rect x="3" y="139" width="94" height="16" fill="rgba(127,29,29,.55)"/>`);}
+    case 'beisebol':return base(
+      `<path d="M50 12 L16 46 M50 12 L84 46 M50 148 L16 114 M50 148 L84 114"/>
+       <path d="M50 12 L73 24 L50 36 L27 24 Z"/><path d="M50 148 L73 136 L50 124 L27 136 Z"/>
+       <line x1="3" y1="80" x2="97" y2="80" stroke-dasharray="3 3"/>`,
+      `<circle cx="50" cy="24" r="3.4" fill="#b45309"/><circle cx="50" cy="136" r="3.4" fill="#b45309"/>`);
+    case 'handebol':return base(
+      `<rect x="3" y="5" width="94" height="150"/><line x1="3" y1="80" x2="97" y2="80"/>
+       <path d="M14 5 A24 24 0 0 0 86 5"/><path d="M14 155 A24 24 0 0 1 86 155"/>
+       <path d="M8 5 A32 32 0 0 0 92 5" stroke-dasharray="2.4 2"/>
+       <path d="M8 155 A32 32 0 0 1 92 155" stroke-dasharray="2.4 2"/>`,
+      `<rect x="43" y="3" width="14" height="4" fill="none" stroke="#dc2626" stroke-width="1.2"/>
+       <rect x="43" y="153" width="14" height="4" fill="none" stroke="#dc2626" stroke-width="1.2"/>`);
+    case 'rugby':return base(
+      `<rect x="3" y="5" width="94" height="150"/>
+       <line x1="3" y1="80" x2="97" y2="80" stroke-width="1.2"/>
+       <line x1="3" y1="45" x2="97" y2="45"/><line x1="3" y1="115" x2="97" y2="115"/>
+       <line x1="3" y1="21" x2="97" y2="21"/><line x1="3" y1="139" x2="97" y2="139"/>
+       <line x1="3" y1="62" x2="97" y2="62" stroke-dasharray="3 3"/>
+       <line x1="3" y1="98" x2="97" y2="98" stroke-dasharray="3 3"/>`,
+      `<rect x="3" y="5" width="94" height="16" fill="rgba(30,58,138,.45)"/>
+       <rect x="3" y="139" width="94" height="16" fill="rgba(127,29,29,.45)"/>`);
+    case 'volei':return base(
+      `<rect x="6" y="8" width="88" height="144"/>
+       <line x1="6" y1="56" x2="94" y2="56"/><line x1="6" y1="104" x2="94" y2="104"/>`,
+      `<line x1="2" y1="80" x2="98" y2="80" stroke="#0f172a" stroke-width="2.6"/>
+       <line x1="2" y1="80" x2="98" y2="80" stroke="#f8fafc" stroke-width=".6" stroke-dasharray="2 2"/>
+       <rect x="4" y="72" width="2.4" height="16" fill="#dc2626"/>
+       <rect x="93.6" y="72" width="2.4" height="16" fill="#dc2626"/>`);
+    case 'tenis':return base(
+      `<rect x="10" y="8" width="80" height="144"/>
+       <line x1="22" y1="8" x2="22" y2="152"/><line x1="78" y1="8" x2="78" y2="152"/>
+       <line x1="22" y1="48" x2="78" y2="48"/><line x1="22" y1="112" x2="78" y2="112"/>
+       <line x1="50" y1="48" x2="50" y2="112"/>`,
+      `<line x1="4" y1="80" x2="96" y2="80" stroke="#0f172a" stroke-width="2.6"/>
+       <line x1="4" y1="80" x2="96" y2="80" stroke="#f8fafc" stroke-width=".6" stroke-dasharray="2 2"/>`);
+    default:return base(
+      `<rect x="3" y="5" width="94" height="150"/><line x1="3" y1="80" x2="97" y2="80"/>
+       <rect x="26" y="5" width="48" height="22"/><rect x="38" y="5" width="24" height="9"/>
+       <rect x="26" y="133" width="48" height="22"/><rect x="38" y="146" width="24" height="9"/>
+       <path d="M37.9 27 A14 14 0 0 0 62.1 27"/><path d="M37.9 133 A14 14 0 0 1 62.1 133"/>
+       <path d="M3 9 A4 4 0 0 0 7 5 M97 9 A4 4 0 0 1 93 5 M3 151 A4 4 0 0 1 7 155 M97 151 A4 4 0 0 0 93 155"/>`,
+      `<circle cx="50" cy="20" r=".8" fill="rgba(255,255,255,.8)"/><circle cx="50" cy="140" r=".8" fill="rgba(255,255,255,.8)"/>`)
+      +'<span class="circulo-central" aria-hidden="true"></span>';
+  }
+}
+function pontosEscalacao(d,r,inverter){
+  const sport=d.match.sport;
+  const titulares=r.roster.filter(p=>p.starter);
+  if(sport==='futebol'){
     const linhas=linhasFormacao(titulares,r.formation);
     return linhas.map((l,li)=>{
       const yBase=linhas.length>1?7+li*(36/(linhas.length-1)):25;
@@ -1223,13 +1329,76 @@ function campinhoEscalacao(d){
         return pontoCampo(p,inverter?100-x:x,inverter?100-yBase:yBase);
       }).join('');
     }).join('');
-  };
-  const pill=(r,time,cls)=>r?`<span class="pill-time ${cls}">${escudoHtml(time.logo,time.name,time.abbr)}${esc(time.abbr||time.name)}${r.formation?' · '+esc(r.formation):''}</span>`:'';
-  return `<div class="campo-escalacao vertical">
-    <svg class="campo-linhas" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><g stroke="rgba(255,255,255,.55)" fill="none" stroke-width=".7"><rect x="3" y="3" width="94" height="94"/><line x1="3" y1="50" x2="97" y2="50"/><circle cx="50" cy="50" r="10"/><rect x="26" y="3" width="48" height="14"/><rect x="38" y="3" width="24" height="6"/><rect x="26" y="83" width="48" height="14"/><rect x="38" y="91" width="24" height="6"/></g></svg>
+  }
+  const cfg=SLOTS_ESCALACAO[sport]||{slots:{}};
+  if(sport==='basquete'){
+    /* cinco titulares nos cinco lugares clássicos, na ordem das posições */
+    const ordem={PG:0,SG:1,SF:2,PF:3,C:4,G:0,F:2,A:2};
+    const lugares=[[50,38],[79,27],[21,27],[69,13],[50,9]];
+    return titulares.slice().sort((a,b)=>(ordem[a.posCod]??2)-(ordem[b.posCod]??2))
+      .map((p,i)=>{const s=lugares[i]||[50,24];
+        return pontoCampo(p,inverter?100-s[0]:s[0],inverter?100-s[1]:s[1]);}).join('');
+  }
+  if(sport==='futebol-americano'){
+    const ordem={QB:0,RB:1,FB:1,WR:2,TE:3,OL:4,OT:4,OG:4,G:4,C:4};
+    const lugares=[[50,32],[50,44],[11,17],[89,17],[72,25],[66,19],
+      [28,12],[39,11],[50,11],[61,11],[72,12]];
+    return titulares.slice().sort((a,b)=>(ordem[a.posCod]??5)-(ordem[b.posCod]??5))
+      .map((p,i)=>{const s=lugares[i]||[50,24];
+        return pontoCampo(p,inverter?100-s[0]:s[0],inverter?100-s[1]:s[1]);}).join('');
+  }
+  if(sport==='volei'||sport==='hoquei'){
+    const ordem=sport==='volei'
+      ?{S:0,OH:1,MB:2,OP:3,O:3,L:5,LI:5}
+      :{G:0,GK:0,D:1,LD:1,RD:2,LW:3,C:4,RW:5,F:4,W:3};
+    const lugares=sport==='volei'
+      ?[[72,16],[24,16],[50,12],[72,34],[24,34],[50,38]]
+      :[[50,7],[30,18],[70,18],[19,36],[50,40],[81,36]];
+    return titulares.slice().sort((a,b)=>(ordem[a.posCod]??3)-(ordem[b.posCod]??3))
+      .map((p,i)=>{const s=lugares[i]||[50,24];
+        return pontoCampo(p,inverter?100-s[0]:s[0],inverter?100-s[1]:s[1]);}).join('');
+  }
+  const usados=new Set();const pontos=[];
+  const livres=[[50,24],[24,20],[76,20],[24,36],[76,36],[50,42],[36,30],[64,30]];
+  for(const p of titulares){
+    let slot=null;
+    if(sport==='rugby')slot=SLOTS_RUGBY[Number(p.jersey)];
+    if(!slot){
+      const base=cfg.slots[p.posCod];
+      if(base){
+        /* mesmo código repetido (2 WR, 2 D, 2 OH): espalha em volta do slot */
+        const n=[...usados].filter(u=>u.startsWith(p.posCod+':')).length;
+        const desloc=[[0,0],[-17,5],[17,5],[-17,-6],[17,-6],[0,9]][n]||[0,9];
+        slot=[Math.max(9,Math.min(91,base[0]+desloc[0])),Math.max(6,Math.min(47,base[1]+desloc[1]))];
+        usados.add(p.posCod+':'+n);
+      }
+    }
+    if(!slot)slot=livres.find(l=>!usados.has('livre:'+l[0]+','+l[1]))||[50,24];
+    usados.add('livre:'+slot[0]+','+slot[1]);
+    pontos.push(pontoCampo(p,inverter?100-slot[0]:slot[0],inverter?100-slot[1]:slot[1]));
+  }
+  return pontos.join('');
+}
+function campinhoEscalacao(d){
+  const [rh,ra]=d.rosters||[];
+  const sport=d.match.sport;
+  const cfg=SLOTS_ESCALACAO[sport]||{};
+  const pill=(r,time,cls)=>r?`<span class="pill-time ${cls}">${escudoHtml(time.logo,time.name,time.abbr)}${esc(time.abbr||time.name)}${r.formation?' · '+esc(r.formation):''}${r.provavel?' · provável':''}</span>`:'';
+  return `<div class="campo-escalacao vertical superficie-${esc(sport)}${cfg.denso||sport==='rugby'?' denso':''}">
+    ${superficieEscalacao(sport)}
     ${pill(rh,d.match.home,'topo')}${pill(ra,d.match.away,'base')}
-    ${metade(rh,false)}${metade(ra,true)}</div>
+    ${sport==='tenis'
+      ?pontoCampo({name:d.match.home.name,jersey:''},50,26)+pontoCampo({name:d.match.away.name,jersey:''},50,74)
+      :(rh?pontosEscalacao(d,rh,false):'')+(ra?pontosEscalacao(d,ra,true):'')}</div>
     <div class="legenda-campo">Toque num jogador pra ver a ficha completa dele.</div>`;
+}
+function temCampoEscalacao(d){
+  const sport=d.match.sport;
+  if(sport==='tenis')return true;
+  const min=sport==='futebol'?11:sport==='rugby'?15:(SLOTS_ESCALACAO[sport]||{}).min;
+  if(!min)return false;
+  return (d.rosters||[]).length===2
+    &&d.rosters.every(r=>r.roster.filter(p=>p.starter).length>=min);
 }
 function htmlEscalacao(d){
   const times=[d.match.home,d.match.away];
@@ -1237,9 +1406,11 @@ function htmlEscalacao(d){
   if(!temJogadores)
     return bloco('esc','Escalações','<div class="vazio">Escalação e elenco ainda não disponíveis.</div>',{classe:'cartao-lista'});
   const oficiais=(d.rosters||[]).length===2&&(d.rosters||[]).every(r=>!r.provavel&&r.roster.some(p=>p.starter));
-  const ehFutebol=d.match.sport==='futebol';
+  const comCampo=temCampoEscalacao(d);
+  const tituloCampo=d.match.sport==='futebol'?'Escalação no campinho'
+    :((SLOTS_ESCALACAO[d.match.sport]||{}).titulo||'Escalação na quadra');
   let html='';
-  if(oficiais&&ehFutebol)html+=bloco('esc-campo','Escalação no campinho',campinhoEscalacao(d),{classe:'cartao-campinho'});
+  if(comCampo)html+=bloco('esc-campo',tituloCampo,campinhoEscalacao(d),{classe:'cartao-campinho'});
   const linha=(p,r)=>{
     const st=p.stats||{};
     const entrou=!p.starter&&(Number(st.subIns||0)>0||Number(st.appearances||0)>0);
@@ -1258,7 +1429,7 @@ function htmlEscalacao(d){
       /* Agrupamentos do esporte certo (servidor manda o rótulo: Armadores/
          Alas/Pivôs no basquete, Goleiros/Defensores... só no futebol). */
       const ordem=[];const porGrupo=new Map();
-      for(const p of r.roster){const g=p.grupo||'Outros';
+      for(const p of r.roster.filter(p=>!comCampo||!p.starter)){const g=p.grupo||'Outros';
         if(!porGrupo.has(g)){porGrupo.set(g,[]);ordem.push(g);}porGrupo.get(g).push(p);}
       let corpo=cab;
       for(const g of ordem)
@@ -1267,7 +1438,7 @@ function htmlEscalacao(d){
     }else{
       const titulares=r.roster.filter(p=>p.starter), banco=r.roster.filter(p=>!p.starter);
       html+=bloco('esc'+i,'',cab+
-        (oficiais&&ehFutebol?'':(titulares.length?`<div class="grupo-rotulo">Titulares</div>`+titulares.map(p=>linha(p,r)).join(''):''))+
+        (comCampo?'':(titulares.length?`<div class="grupo-rotulo">Titulares</div>`+titulares.map(p=>linha(p,r)).join(''):''))+
         (banco.length?`<div class="grupo-rotulo">Reservas</div>`+banco.map(p=>linha(p,r)).join(''):'')+
         (!titulares.length&&!banco.length?'<div class="vazio">Sem jogadores.</div>':''),
         {classe:'cartao-lista sem-titulo-lista'});

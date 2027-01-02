@@ -41,10 +41,10 @@ function cacheGet(k){ const e=cache.get(k); if(!e) return null; if(Date.now()>e.
 function cacheSet(k,v,ttlMs){ if(ttlMs>0) cache.set(k,{v,exp:Date.now()+ttlMs}); return v; }
 
 const lastGood = new Map(); // última resposta boa por URL: liga que falha não some da lista
-async function fetchJson(url, ttlMs=30000, timeoutMs=9000){
+async function fetchJson(url, ttlMs=30000, timeoutMs=9000, headersExtra){
   const hit = cacheGet(url); if(hit) return hit;
   try{
-    const r = await fetch(url,{headers:{'User-Agent':UA,'Accept':'application/json'},signal:AbortSignal.timeout(timeoutMs)});
+    const r = await fetch(url,{headers:{'User-Agent':UA,'Accept':'application/json',...(headersExtra||{})},signal:AbortSignal.timeout(timeoutMs)});
     if(!r.ok) throw new Error('HTTP '+r.status+' '+url);
     const j = await r.json();
     lastGood.set(url,j);
@@ -330,7 +330,7 @@ const POS_POR_ESPORTE={
    ['Defensores',['ZE','ZCD','ZCE','ZC','CD','CD-L','CD-R','CB','LCB','RCB','LB','LE','RB','LD','LWB','RWB','WB','D','DF']],
    ['Meias',['VOL','DM','CDM','MC','MCE','MCD','CM','CM-L','CM-R','ME','MD','LM','RM','MA','AM','AM-L','AM-R','CAM','M','MF']],
    ['Atacantes',['PE','PD','LW','RW','A','CA','CF','CF-L','CF-R','ACI','ACD','ATCE','ATCD','SA','ST','F','FW']]]},
- basquete:{pos:{PG:'Armador',SG:'Ala-armador',SF:'Ala',PF:'Ala-pivô',C:'Pivô',G:'Armador',F:'Ala',
+ basquete:{pos:{PG:'Armador',SG:'Ala-armador',SF:'Ala',PF:'Ala-pivô',C:'Pivô',G:'Armador/ala-armador',F:'Ala',
    A:'Ala','G-F':'Armador/ala','F-G':'Ala/armador','F-C':'Ala-pivô','C-F':'Pivô/ala'},
   grupos:[['Armadores',['PG','G','SG','G-F','F-G']],['Alas',['SF','F','A','PF','F-C']],['Pivôs',['C','C-F']]]},
  'futebol-americano':{pos:{QB:'Quarterback',RB:'Running back',FB:'Fullback',WR:'Wide receiver',
@@ -353,11 +353,13 @@ const POS_POR_ESPORTE={
  handebol:{pos:{GK:'Goleiro',G:'Goleiro',LW:'Ponta esquerda',RW:'Ponta direita',
    LB:'Lateral esquerdo',RB:'Lateral direito',CB:'Central',PV:'Pivô',P:'Pivô'},
   grupos:[['Goleiros',['GK','G']],['Pontas',['LW','RW']],['Laterais e central',['LB','RB','CB']],['Pivôs',['PV','P']]]},
- rugby:{pos:{PR:'Pilar',HK:'Hooker',LK:'Segunda linha',FL:'Asa','N8':'Oitavo',SH:'Scrum-half',
-   FH:'Abertura',CE:'Centro',WG:'Ponta',FB:'Fullback',F:'Avançado',B:'Linha'},
-  grupos:[['Avançados',['PR','HK','LK','FL','N8','F']],['Linha',['SH','FH','CE','WG','FB','B']]]},
- volei:{pos:{S:'Levantador',OP:'Oposto',OH:'Ponteiro',MB:'Central',L:'Líbero',LI:'Líbero'},
-  grupos:[['Levantadores',['S']],['Opostos e ponteiros',['OP','OH']],['Centrais',['MB']],['Líberos',['L','LI']]]},
+ rugby:{pos:{PR:'Pilar',P:'Pilar',HK:'Hooker',H:'Hooker',LK:'Segunda linha',L:'Segunda linha',
+   FL:'Asa',PON:'Asa','N8':'Oitavo',SH:'Scrum-half',FH:'Abertura',CE:'Centro',C:'Centro',
+   WG:'Ponta',W:'Ponta',FB:'Fullback',F:'Avançado',B:'Linha',R:'Reserva'},
+  grupos:[['Avançados',['PR','P','HK','H','LK','L','FL','PON','N8','F']],
+   ['Linha',['SH','FH','CE','C','WG','W','FB','B']]]},
+ volei:{pos:{S:'Levantador',OP:'Oposto',O:'Oposto',OH:'Ponteiro',MB:'Central',L:'Líbero',LI:'Líbero'},
+  grupos:[['Levantadores',['S']],['Opostos e ponteiros',['OP','O','OH']],['Centrais',['MB']],['Líberos',['L','LI']]]},
  tenis:{pos:{},grupos:[]},
 };
 function posPt(sport,c){const e=POS_POR_ESPORTE[sport];return (e&&e.pos[c])||c||'';}
@@ -365,6 +367,38 @@ function grupoPos(sport,c){const e=POS_POR_ESPORTE[sport];if(!e)return '';
   for(const [rotulo,siglas] of e.grupos)if(siglas.includes(c))return rotulo;return '';}
 function ordemGrupo(sport,grupo){const e=POS_POR_ESPORTE[sport];if(!e)return 99;
   const i=e.grupos.findIndex(g=>g[0]===grupo);return i<0?99:i;}
+/* Nome da posição (PT do 365scores ou EN do TheSportsDB) -> código do esporte */
+const COD_POR_NOME_POS={
+  'Quarterback':'QB','Running back':'RB','Running Back':'RB','Wide receiver':'WR',
+  'Tight end':'TE','Tight End':'TE','Defensive Tackle':'DT','Defensive tackle':'DT',
+  'Defensive end':'DE','Linebacker':'LB','Cornerback':'CB','Safety':'S','Center':'C',basquete:{'Armador':'PG','Ala-armador':'SG','Ala':'SF','Ala-pivô':'PF','Pivô':'C',
+  'Point Guard':'PG','Shooting Guard':'SG','Small Forward':'SF','Power Forward':'PF','Center':'C',
+  'Guard':'G','Forward':'F'}};
+function codigoPosNome(sport,nome){return (COD_POR_NOME_POS[sport]||{})[nome]||'';}
+/* Posição real pelo TheSportsDB (reserva quando o 365 não tem o jogo) */
+const posRealCache=new Map();
+async function posicaoRealTSDB(sport,nome){
+  const chave=sport+'|'+normNome(nome);
+  if(posRealCache.has(chave))return posRealCache.get(chave);
+  const trabalho=(async()=>{
+    try{
+      const j=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p=${encodeURIComponent(nome)}`,7*24*3600*1000,3500);
+      const alvo=normNome(nome);
+      const p=(j.player||[]).find(x=>normNome(x.strPlayer)===alvo
+        &&(sport!=='basquete'||/basketball/i.test(x.strSport||'')));
+      if(p&&p.strPosition){
+        const cod=codigoPosNome(sport,p.strPosition);
+        if(cod)return {position:posPt(sport,cod),grupo:grupoPos(sport,cod),posCod:cod};
+      }
+    }catch(e){}
+    return null;
+  })();
+  posRealCache.set(chave,trabalho);
+  const r=await trabalho;
+  posRealCache.set(chave,r);
+  if(!r)setTimeout(()=>posRealCache.delete(chave),3600*1000);
+  return r;
+}
 const EVENTO_PT={kickoff:'Início de jogo',goal:'Gol!',penaltyGoal:'Gol de pênalti!',ownGoal:'Gol contra!',
   yellowCard:'Cartão amarelo',redCard:'Cartão vermelho',substitution:'Substituição',
   cornerAwarded:'Escanteio',foul:'Falta',offside:'Impedimento',shotOnTarget:'Chute no gol',
@@ -550,7 +584,7 @@ function mesmoTime365(nome365,nomeEspn){
   return fa.some(w=>fb.some(v=>v===w||v.startsWith(w.slice(0,4))&&w.startsWith(v.slice(0,4))));
 }
 async function detalhes365(sport,base){
-  const vazio={officials:[],capacity:null,venue:'',injuries:[],tv:[],shots:[],plays:[],stages:[]};
+  const vazio={officials:[],capacity:null,venue:'',injuries:[],tv:[],shots:[],plays:[],stages:[],lineups:[]};
   if(!SPORT365[sport])return vazio;
   const dia=String(base.date).slice(0,10).split('-').reverse().join('/');
   const q='appTypeId=5&langId=31&timezoneName=America/Boa_Vista';
@@ -588,7 +622,25 @@ async function detalhes365(sport,base){
       x:Math.max(3,Math.min(97,x)),y:Math.max(5,Math.min(95,y)),
       gol:((e.outcome||{}).name||'')==='Gol',player:atleta.name||''};
   }).filter(Boolean);
+  /* Escalação do 365: posição exata em PT (Armador/Ala-armador/Ala/
+     Ala-pivô/Pivô no basquete) e status titular(1)/reserva(2)/fora(3).
+     A ESPN manda só G/F/C genérico no basquete — Bilal Coulibaly, ala,
+     aparecia como "Armador". */
+  const normPos365=n=>String(n||'').replace(/^Ala Armador$/,'Ala-armador')
+    .replace(/^Ala Pivô$/,'Ala-pivô');
+  const lineups=[];
+  for(const [lado,time] of [['homeCompetitor',base.home],['awayCompetitor',base.away]]){
+    const comp=jogo[lado]||{};
+    const lista=((comp.lineups||{}).members||[]).filter(m=>m.status!==4).map(m=>{
+      const atleta=membros.get(String(m.id))||{};
+      return {name:atleta.name||'',team:time.name,
+        position:normPos365((m.formation||{}).name||(m.position||{}).name||''),
+        starter:m.status===1,bench:m.status===2,jersey:m.jerseyNumber||''};
+    }).filter(p=>p.name);
+    if(lista.length)lineups.push({team:time.name,players:lista});
+  }
   return {
+    lineups,
     plays:plays365(jogo,base),
     stages:(jogo.stages||[]).filter(st=>st.homeCompetitorScore>=0)
       .map(st=>({nome:st.name,home:st.homeCompetitorScore,away:st.awayCompetitorScore})),
@@ -812,16 +864,27 @@ async function getMatch365(sport,id){
   const membros=new Map((jogo.members||[]).map(m=>[String(m.id),m]));
   const rosters=[['homeCompetitor',base.home],['awayCompetitor',base.away]].map(([lado,time])=>{
     const comp=jogo[lado]||{};
-    const lista=((comp.lineups||{}).members||[]).map(m=>{
+    const lista=((comp.lineups||{}).members||[]).filter(m=>m.status!==4).map(m=>{
       const at=membros.get(String(m.id))||{};
-      return {id:String(m.id),name:at.name||'',position:(m.position||{}).name||'',
-        grupo:'',jersey:m.jerseyNumber||'',starter:m.status===1,headshot:'',stats:{}};
+      const cod=(m.formation||{}).shortName||(m.position||{}).name||'';
+      return {id:String(m.id),name:at.name||'',
+        position:(m.formation||{}).name||posPt(sport,cod),
+        grupo:grupoPos(sport,cod),posCod:cod,
+        lugar:(m.yardFormation||{}).fieldPosition||0,
+        jersey:m.jerseyNumber||'',starter:m.status===1,headshot:'',stats:{}};
     }).filter(p=>p.name);
     return {teamId:String(time.id),formation:'',provavel:!lista.length,roster:lista};
   });
   const stages=(jogo.stages||[]).filter(st=>st.homeCompetitorScore>=0);
   const sets=stages.filter(st=>!/atual|sets/i.test(st.name)).map(st=>
     ({nome:st.name,home:st.homeCompetitorScore,away:st.awayCompetitorScore}));
+  if(rosters.some(r=>!r.roster.length)){
+    const elencos=await Promise.all([base.home,base.away].map(t=>
+      elencoSofascore(sport,t.name).catch(()=>[])));
+    rosters.forEach((r,i)=>{
+      if(!r.roster.length&&elencos[i].length){r.roster=elencos[i];r.provavel=true;}
+    });
+  }
   const news=await noticiasDaPartida(sport,base.league,base,{}).catch(()=>[]);
   return { match:base, venue:(jogo.venue&&jogo.venue.name)||base.venue||'', city:'',
     attendance:jogo.attendance||null, capacity:(jogo.venue&&jogo.venue.capacity)||null,
@@ -837,6 +900,38 @@ async function getMatch365(sport,id){
         teamId:st.home>st.away?String(base.home.id):String(base.away.id),
         player:'',playerId:'',x:null,y:null})).reverse();})(), sets,
     situacao:{sets}, updatedAt:Date.now() };
+}
+/* Elenco pelo Sofascore (API pública) quando o 365 não traz escalação —
+   handebol quase nunca traz. Posição real por jogador, sem chutar. */
+async function elencoSofascore(sport,nomeTime){
+  const slug={handebol:'handball',volei:'volleyball'}[sport];if(!slug)return [];
+  try{
+    const UA_DESKTOP={'User-Agent':'Mozilla/5.0'}; // UA completo cai no challenge do Sofascore
+    const busca=await fetchJson(
+      `https://www.sofascore.com/api/v1/search/all?q=${encodeURIComponent(nomeTime)}`,
+      7*24*3600*1000,4000,UA_DESKTOP);
+    const norm=s=>normNome(s).replace(/[-–]/g,' ').replace(/\s+/g,' ').trim();
+    const alvo=norm(nomeTime);
+    const tokens=alvo.split(' ').filter(w=>w.length>2);
+    const cand=(busca.results||[]).map(r=>r.entity).filter(e=>e&&e.type===0
+      &&e.sport&&e.sport.slug===slug)
+      .map(e=>({e,pontos:tokens.filter(w=>norm(e.name).includes(w)).length}))
+      .filter(x=>x.pontos>0).sort((a,b)=>b.pontos-a.pontos);
+    let jogadores=[];
+    for(const {e} of cand.slice(0,4)){
+      const j=await fetchJson(`https://www.sofascore.com/api/v1/team/${e.id}/players`,
+        24*3600*1000,4000,UA_DESKTOP).catch(()=>({}));
+      jogadores=(j.players||[]).map(x=>x.player||x).filter(p=>p&&p.name);
+      if(jogadores.length>=7)break;
+    }
+    return jogadores.map(p=>{
+      const cod=p.position||'';
+      return {id:String(p.id||''),name:p.name,position:posPt(sport,cod),
+        grupo:grupoPos(sport,cod),posCod:cod,jersey:p.jerseyNumber||'',
+        starter:false,headshot:'',stats:{}};
+    }).sort((a,b)=>(ordemGrupo(sport,a.grupo)-ordemGrupo(sport,b.grupo))
+      ||((Number(a.jersey)||99)-(Number(b.jersey)||99)));
+  }catch(e){return [];}
 }
 /* Partida de tênis individual + lances do 365scores quando existirem */
 async function getMatchTenis(league,id){
@@ -902,7 +997,8 @@ async function getMatch(sport,league,id){
       const j=await espn(sport,league,`teams/${teamId}/roster`,30*60*1000);
       const brutos=(j.athletes||[]).flatMap(a=>a.items?a.items.map(i=>({...i,_grupo:a.position})):a);
       const atletas=brutos.map(a=>({id:String(a.id),name:a.displayName||'',
-        position:posPt(sport,(a.position||{}).abbreviation||''), grupo:grupoPos(sport,(a.position||{}).abbreviation||''), jersey:a.jersey||'', starter:false,
+        position:posPt(sport,(a.position||{}).abbreviation||''), grupo:grupoPos(sport,(a.position||{}).abbreviation||''),
+        posCod:(a.position||{}).abbreviation||'', jersey:a.jersey||'', starter:false,
         headshot:(a.headshot||{}).href||fotoFallback(sport,String(a.id)), stats:{}}))
         .filter(a=>a.name)
         .sort((a,b)=>(ordemGrupo(sport,a.grupo)-ordemGrupo(sport,b.grupo))||((Number(a.jersey)||99)-(Number(b.jersey)||99)));
@@ -917,15 +1013,15 @@ async function getMatch(sport,league,id){
   }
   /* Banco vinha só como "Reserva" (ESPN manda SUB pra quem não é titular):
      a posição de verdade vem do elenco do time, casada pelo id. */
-  if(rosters.some(r=>r.roster.some(p=>p.posCod==='SUB'||p.position==='Reserva'||!p.position))){
+  if(rosters.some(r=>r.roster.some(p=>['SUB','R'].includes(p.posCod)||p.position==='Reserva'||!p.position))){
     const ids=[base.home.id,base.away.id];
     const elencos=await Promise.all(ids.map(tid=>elencoDe(tid).catch(()=>null)));
     rosters.forEach((r,i)=>{
       const porId=new Map(((elencos[i]||{}).roster||[]).map(p=>[p.id,p]));
       for(const p of r.roster){
-        if(p.posCod!=='SUB'&&p.position&&p.position!=='Reserva')continue;
+        if(!['SUB','R'].includes(p.posCod)&&p.position&&p.position!=='Reserva')continue;
         const real=porId.get(p.id);
-        if(real&&real.position){p.position=real.position;p.grupo=real.grupo;}
+        if(real&&real.position&&real.position!=='Reserva'){p.position=real.position;p.grupo=real.grupo;p.posCod=real.posCod||p.posCod;}
       }
     });
   }
@@ -947,6 +1043,78 @@ async function getMatch(sport,league,id){
     });
   }
   for(const r of rosters)for(const p of r.roster)if(!p.headshot)p.headshot=fotoFallback(sport,p.id);
+  /* Quem jogou (boxscore) entra no elenco se a ESPN não listou — ex.:
+     Gunner Stockton, QB titular da Georgia, fora do roster do time. */
+  if(['beisebol','futebol-americano','hoquei','basquete'].includes(sport)&&players.length){
+    rosters.forEach(r=>{
+      const box=players.find(t=>String(t.teamId)===String(r.teamId))||{};
+      const ids=new Set(r.roster.map(p=>p.id));
+      for(const g of box.groups||[])for(const a of g.athletes||[]){
+        if(ids.has(a.id))continue;
+        let cod=Object.keys((POS_POR_ESPORTE[sport]||{}).pos||{})
+          .find(c=>POS_POR_ESPORTE[sport].pos[c]===a.position)||'';
+        /* boxscore FA não traz posição do atleta: grupo de passes (C/T) é QB */
+        if(!cod&&sport==='futebol-americano'&&(g.labels||[]).includes('C/T'))cod='QB';
+        const posicao=a.position||(cod?posPt(sport,cod):'');
+        r.roster.push({id:a.id,name:a.name,position:posicao,grupo:grupoPos(sport,cod),
+          posCod:cod,jersey:'',starter:!!a.starter,headshot:a.headshot||'',stats:{}});
+        ids.add(a.id);
+      }
+    });
+  }
+  /* Titulares que a ESPN não marca: rugby = camisa 1–15 (16+ é reserva);
+     hóquei = linha mais usada (TOI do boxscore); FA = ataque mais usado
+     (QB/RB/WR/TE pelas estatísticas + linha ofensiva do elenco). */
+  if(sport==='rugby')for(const r of rosters){
+    if(r.roster.some(p=>p.starter))continue;
+    for(const p of r.roster)p.starter=Number(p.jersey)>=1&&Number(p.jersey)<=15&&p.posCod!=='R';
+    if(r.roster.some(p=>p.starter))r.provavel=false;
+  }
+  if((sport==='hoquei'||sport==='futebol-americano')&&base.state!=='pre'&&players.length){
+    rosters.forEach(r=>{
+      const box=players.find(t=>String(t.teamId)===String(r.teamId))||{};
+      const porId=new Map(r.roster.map(p=>[p.id,p]));
+      const jogaram=[];
+      for(const g of box.groups||[])for(const a of g.athletes||[]){
+        const p=porId.get(a.id);if(!p)continue;
+        const toiIdx=(g.labels||[]).indexOf('TOI');
+        const toi=toiIdx>=0?String(a.stats[toiIdx]||'0:00').split(':').reduce((s2,v)=>s2*60+(Number(v)||0),0):0;
+        const uso=(a.stats||[]).reduce((s2,v)=>s2+(parseFloat(String(v).replace(',','.'))||0),0);
+        const ja=jogaram.find(x=>x.p===p);
+        if(ja){ja.toi=Math.max(ja.toi,toi);ja.uso=Math.max(ja.uso,uso);}
+        else jogaram.push({p,toi,uso});
+      }
+      if(!jogaram.length)return;
+      const pegar=(cods,n,ordem)=>{
+        const cand=jogaram.filter(x=>cods.includes(x.p.posCod)&&!x.p.starter)
+          .sort((a,b)=>(b[ordem]-a[ordem]));
+        cand.slice(0,n).forEach(x=>{x.p.starter=true;});
+      };
+      if(sport==='hoquei'){pegar(['G','GK'],1,'toi');pegar(['D','LD','RD'],2,'toi');
+        pegar(['LW'],1,'toi');pegar(['C'],1,'toi');pegar(['RW'],1,'toi');}
+      else{pegar(['QB'],1,'uso');pegar(['RB','FB'],1,'uso');pegar(['WR'],3,'uso');
+        pegar(['TE'],1,'uso');
+        const linha=r.roster.filter(p=>['OL','OT','OG','G','C'].includes(p.posCod)&&!p.starter)
+          .sort((a,b)=>(Number(a.jersey)||99)-(Number(b.jersey)||99));
+        linha.slice(0,5).forEach(p=>{p.starter=true;});
+        /* vaga que o boxscore não preencheu (ex.: 3º WR sem recepção):
+           completa com o próximo da posição no elenco */
+        const vagas=[['QB',1],['RB',1],['WR',3],['TE',1]];
+        for(const [cod,n] of vagas){
+          let faltam=n-r.roster.filter(p=>p.starter&&p.posCod===cod).length;
+          for(const p of r.roster){
+            if(faltam<=0)break;
+            if(!p.starter&&p.posCod===cod){p.starter=true;faltam--;}
+          }
+        }}
+      if(r.roster.some(p=>p.starter)){
+        r.provavel=false;
+        r.roster.sort((a,b)=>(b.starter-a.starter)
+          ||(ordemGrupo(sport,a.grupo)-ordemGrupo(sport,b.grupo))
+          ||((Number(a.jersey)||99)-(Number(b.jersey)||99)));
+      }
+    });
+  }
   const injuriesEspn=(s.injuries||[]).map(t=>({team:(t.team||{}).displayName||'',
     logo:(((t.team||{}).logos||[])[0]||{}).href||(t.team||{}).logo||'',
     list:(t.injuries||[]).map(i=>({player:(i.athlete||{}).displayName||'',status:i.status||'',
@@ -971,6 +1139,53 @@ async function getMatch(sport,league,id){
     comTeto(transmissaoDaPartida(sport,league,id,base,s,[]),5000,[]),
   ]);
   base.leagueLogo=leagueLogo||base.leagueLogo||'';
+  /* Posição exata e titular/reserva do 365scores por cima do genérico da
+     ESPN (basquete G/F vira Armador/Ala-armador/Ala/Ala-pivô/Pivô de
+     verdade). Futebol mantém a posição detalhada oficial da ESPN. */
+  if((det365.lineups||[]).length){
+    const porNome=new Map();
+    for(const t of det365.lineups)for(const p of t.players)porNome.set(normNome(p.name),p);
+    const generica=p=>!p.position||p.position==='Reserva'
+      ||(sport==='basquete'&&['G','F','A'].includes(p.posCod));
+    for(const r of rosters){
+      let mexeu=false;
+      for(const p of r.roster){
+        const real=porNome.get(normNome(p.name));if(!real)continue;
+        if(real.position&&(generica(p)||sport==='basquete')){
+          const cod=codigoPosNome(sport,real.position);
+          p.position=cod?posPt(sport,cod):real.position;
+          if(cod){p.posCod=cod;p.grupo=grupoPos(sport,cod);}
+          mexeu=true;
+        }
+        /* titular do 365 só manda no basquete: no FA/hóquei o status 1
+           dele é "relacionado" (dezenas), não os 11/6 em campo */
+        if(sport==='basquete'&&(real.starter||real.bench)){p.starter=!!real.starter;mexeu=true;}
+      }
+      if(mexeu&&r.roster.some(p=>p.starter)){
+        r.provavel=false;
+        r.roster.sort((a,b)=>(b.starter-a.starter)
+          ||(ordemGrupo(sport,a.grupo)-ordemGrupo(sport,b.grupo))
+          ||((Number(a.jersey)||99)-(Number(b.jersey)||99)));
+      }
+    }
+    for(const t of players)for(const g of t.groups||[])for(const a of g.athletes||[]){
+      const real=porNome.get(normNome(a.name));
+      if(real&&real.position&&(sport==='basquete'||!a.position))a.position=real.position;
+      if(sport==='basquete'&&real&&(real.starter||real.bench))a.starter=!!real.starter;
+    }
+  }
+  /* Basquete ainda genérico (365 sem o jogo): posição real no TheSportsDB,
+     com teto — o que não chegar entra no próximo ciclo pelo cache. */
+  if(sport==='basquete'){
+    const genericos=[];
+    for(const r of rosters)for(const p of r.roster)
+      if(['G','F','A'].includes(p.posCod))genericos.push(p);
+    if(genericos.length)await comTeto(Promise.all(genericos.map(async p=>{
+      const real=await posicaoRealTSDB(sport,p.name);
+      if(real&&!['G','F'].includes(real.posCod)){
+        p.position=real.position;p.grupo=real.grupo;p.posCod=real.posCod;}
+    })),6000,null);
+  }
   const broadcast=broadcastBase.slice();
   for(const t of det365.tv||[]){
     if(!t||!t.nome)continue;
@@ -1746,32 +1961,54 @@ async function resolverFoto(nome,id,sport){
     if(id&&sport==='futebol')diretas.push(`https://a.espncdn.com/i/headshots/soccer/players/full/${id}.png`);
     if(id&&sport==='basquete')diretas.push(`https://a.espncdn.com/i/headshots/nba/players/full/${id}.png`);
     for(const u of diretas){const f=await baixarFoto(u);if(f)return f;}
-    // 2) TheSportsDB e Wikipédia PT/EN em paralelo, timeout curto
+    // 2) TheSportsDB, Wikipédia PT/EN e 365scores em paralelo, timeout curto
+    const q365='appTypeId=5&langId=31&timezoneName=America/Boa_Vista&userCountryId=21';
     const buscas=await Promise.allSettled([
       fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p=${encodeURIComponent(nome)}`,7*24*3600*1000,3500),
       fetchJson(`https://pt.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(nome.replace(/ /g,'_'))}`,7*24*3600*1000,3500),
-      fetchJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(nome.replace(/ /g,'_'))}`,7*24*3600*1000,3500)]);
+      fetchJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(nome.replace(/ /g,'_'))}`,7*24*3600*1000,3500),
+      fetchJson(`https://webws.365scores.com/web/search/?${q365}&query=${encodeURIComponent(nome)}`,7*24*3600*1000,3500)]);
     const urls=[];
     const alvo=normNome(nome);
     if(buscas[0].status==='fulfilled')
+      /* Nome exato + esporte bastam: o idESPN do TheSportsDB às vezes é
+         outro (ex.: Charly Alcaraz) e vetar por ele deixava o jogador
+         nas iniciais mesmo com foto disponível. */
       for(const p of (buscas[0].value.player||[]).filter(p=>normNome(p.strPlayer)===alvo
-        &&(!id||!p.idESPN||String(p.idESPN)===String(id))
         &&(sport!=='futebol'||/soccer/i.test(p.strSport||''))
         &&(sport!=='basquete'||/basketball/i.test(p.strSport||'')))){
         if(p.strCutout)urls.push(p.strCutout);if(p.strThumb)urls.push(p.strThumb);}
-    for(const b of buscas.slice(1))
+    for(const b of buscas.slice(1,3))
       if(b.status==='fulfilled'&&b.value.thumbnail&&normNome(b.value.title||'')===alvo)
         urls.push(b.value.thumbnail.source);
-    for(const u of urls){const f=await baixarFoto(u);if(f)return f;}
+    if(buscas[3].status==='fulfilled'){
+      const at=(buscas[3].value.athletes||[]).find(a=>normNome(a.shortName||a.name)===alvo||normNome(a.name)===alvo);
+      if(at&&at.id&&at.imageVersion)
+        urls.push(`https://imagecache.365scores.com/image/upload/f_png,w_192,h_192,c_limit,q_auto:eco,dpr_2,d_Athletes:default.png/v${at.imageVersion}/Athletes/${at.id}`);
+    }
+    /* Baixa as candidatas em paralelo e fica com a primeira que chegar:
+       em sequência, cada 404/lentidão somava segundos de círculo vazio. */
+    if(urls.length){
+      const achada=await new Promise(resolve=>{
+        let restantes=urls.length,pronto=false;
+        for(const u of urls)baixarFoto(u).then(f=>{
+          if(pronto)return;
+          if(f){pronto=true;resolve(f);}
+          else if(--restantes===0)resolve(null);
+        });
+      });
+      if(achada)return achada;
+    }
     return null;
   })();
   // teto geral: foto nunca segura a tela; sem foto cai nas iniciais
   const comTeto=Promise.race([trabalho,new Promise(r=>setTimeout(()=>r(null),8000))]);
+  trabalho.then(f=>{if(f)fotoCache.set(chave,f);}).catch(()=>{}); // chegou atrasado, guarda pra próxima
   fotoEmAndamento.set(chave,comTeto);
   try{
     const achada=await comTeto;
     fotoCache.set(chave,achada);
-    if(!achada)setTimeout(()=>fotoCache.delete(chave),3600*1000); // falha tenta de novo em 1h
+    if(!achada)setTimeout(()=>fotoCache.delete(chave),10*60*1000); // falha tenta de novo em 10min
     return achada;
   }finally{fotoEmAndamento.delete(chave);}
 }
