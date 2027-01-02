@@ -1352,10 +1352,16 @@ function htmlDestaquesReserva(d){
       .map(x=>({nome:x.name,id:x.id||'',v:x.jersey?'nº '+x.jersey:'—',
         cat:(x.starter?'Titular':'Elenco')+(x.position?' · '+traduzPosicao(m.sport,x.position):'')}));
   });
+  const setsRes=parciaisCliente(d);
   times.forEach((t,lado)=>{
-    if(!porTime[lado].length)
+    if(porTime[lado].length)return;
+    /* tênis: score é a soma dos games — sets vencidos sai das parciais */
+    if(['tenis','volei'].includes(m.sport)&&setsRes.length&&m.state!=='pre'){
+      const venc=setsRes.filter(x=>lado===0?x.home>x.away:x.away>x.home).length;
+      porTime[lado]=[{nome:t.name,id:'',v:String(venc),cat:'Sets vencidos'}];
+    }else
       porTime[lado]=[{nome:t.name,id:'',v:t.score==null?'—':String(t.score),
-        cat:m.state==='pre'?'Em quadra':(m.sport==='tenis'?'Sets vencidos':'Placar')}];
+        cat:m.state==='pre'?'Em quadra':(m.sport==='tenis'?'Games vencidos':m.sport==='volei'?'Sets vencidos':'Placar')}];
   });
   return `<div class="destaques-grade">${porTime.map((l,ti)=>`<div class="destaque-time">
     <div class="destaque-sigla">${nomeTimeHtml(times[ti],times[ti].abbr||times[ti].name)}</div>

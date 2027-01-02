@@ -215,15 +215,33 @@ async function tsdbMatches(sport, dateStr){
     venue:e.strVenue||'', broadcast:e.strTVStation||'' }));
 }
 
+/* Lista sem duplicados (todos os esportes): a ESPN devolve os mesmos
+   jogos de tênis nos endpoints ATP e WTA (só muda o prefixo do id) e
+   ligas/fontes diferentes podem repetir a mesma partida. Chave: id
+   normalizado e, com nomes reais, confronto + horário exato. */
+function dedupeMatches(matches){
+  const ids=new Set(),confrontos=new Set(),out=[];
+  for(const m of matches||[]){
+    const id=String(m.id||'').replace(/^tenis-(atp|wta)-/,'tenis-');
+    const nomes=[normNome(m.home&&m.home.name),normNome(m.away&&m.away.name)];
+    const reais=nomes.every(n=>n&&n!=='tbd');
+    const confronto=reais?nomes.slice().sort().join('|')+'|'+String(m.date||'').slice(0,16):'';
+    if((id&&ids.has(id))||(confronto&&confrontos.has(confronto)))continue;
+    if(id)ids.add(id);
+    if(confronto)confrontos.add(confronto);
+    out.push(m);
+  }
+  return out;
+}
 async function getMatches(sport, dateStr){
   const S=SPORTS[sport]; if(!S) throw new Error('esporte inválido');
-  if(sport==='tenis') return { matches: await tenisMatches(dateStr), updatedAt:Date.now() };
+  if(sport==='tenis') return { matches: dedupeMatches(await tenisMatches(dateStr)), updatedAt:Date.now() };
   if(!S.espn){ // handebol/vôlei: 365scores (lista real) + TheSportsDB de reserva
     const [m365,mtsdb]=await Promise.all([matches365(sport,dateStr).catch(()=>[]),
       tsdbMatches(sport,dateStr).catch(()=>[])]);
     const vistos=new Set(m365.map(m=>normNome(m.home.name)+'|'+normNome(m.away.name)));
     const extras=mtsdb.filter(m=>!vistos.has(normNome(m.home.name)+'|'+normNome(m.away.name)));
-    return { matches: m365.concat(extras), updatedAt:Date.now() };
+    return { matches: dedupeMatches(m365.concat(extras)), updatedAt:Date.now() };
   }
   const ymd=dateStr.replace(/-/g,'');
   const results=await Promise.allSettled(S.leagues.map(async ([league,name],i)=>{
@@ -235,6 +253,7 @@ async function getMatches(sport, dateStr){
   }));
   let matches=[];
   for(const r of results) if(r.status==='fulfilled') matches=matches.concat(r.value);
+  matches=dedupeMatches(matches);
   matches.sort((a,b)=>a.priority-b.priority ||
     (a.state==='in'?0:1)-(b.state==='in'?0:1) || new Date(a.date)-new Date(b.date));
   return { matches, updatedAt:Date.now() };
@@ -983,7 +1002,7 @@ async function tenisMatches(dateStr){
             agrupamento:(grp.grouping||{}).displayName||'',broadcast:''});
         }
   });
-  return out.sort((x,y)=>(x.state==='in'?0:1)-(y.state==='in'?0:1)||new Date(x.date)-new Date(y.date)).slice(0,160);
+  return dedupeMatches(out).sort((x,y)=>(x.state==='in'?0:1)-(y.state==='in'?0:1)||new Date(x.date)-new Date(y.date)).slice(0,160);
 }
 /* Beisebol: play-by-play oficial da MLB (statsapi pública) quando a ESPN
    não traz plays — entrada, contagem, bases, descrição de cada rebatida */
@@ -1315,7 +1334,7 @@ async function preencherBlocos(d){
         if(setsV!=null)lista.push({cat:'Sets vencidos',value:setsV,player:t.name,id:'',jersey:'',position:''});
         if(games!=null)lista.push({cat:'Games vencidos',value:games,player:t.name,id:'',jersey:'',position:''});
         if(aces!=null)lista.push({cat:'Aces',value:aces,player:t.name,id:'',jersey:'',position:''});
-        if(!lista.length)lista.push({cat:m.state==='pre'?'Em quadra':'Jogador',value:m.state==='pre'?'—':String(t.score==null?'—':t.score),player:t.name,id:'',jersey:'',position:''});
+        if(!lista.length)lista.push({cat:m.state==='pre'?'Em quadra':'Games vencidos',value:m.state==='pre'?'—':String(t.score==null?'—':t.score),player:t.name,id:'',jersey:'',position:''});
         porTime[lado]=lista;
       });
     }
