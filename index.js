@@ -1088,14 +1088,7 @@ async function getMatch365(sport,id){
   if(rosters.some(r=>!r.roster.length)){
     /* 365 sem escalação: Sofascore e, se ainda vazio, TheSportsDB —
        projeção de jogadores nunca vazia quando há elenco em alguma fonte */
-    const elencos=await Promise.all([base.home,base.away].map(async t=>{
-      const sofa=await elencoSofascore(sport,t.name).catch(()=>[]);
-      if(sofa.length)return {lista:sofa,fonte:'sofascore'};
-      const tsdb=await elencoTsdb(sport,t.name).catch(()=>[]);
-      if(tsdb.length)return {lista:tsdb,fonte:'tsdb'};
-      const wiki=await elencoWikipedia(sport,t.name).catch(()=>[]);
-      return {lista:wiki,fonte:wiki.length?'wikipedia':''};
-    }));
+    const elencos=await Promise.all([base.home,base.away].map(t=>elencoReserva(sport,t.name)));
     rosters.forEach((r,i)=>{
       if(!r.roster.length&&elencos[i].lista.length){
         r.roster=elencos[i].lista;r.provavel=true;r.fonteElenco=elencos[i].fonte;}
@@ -1116,6 +1109,28 @@ async function getMatch365(sport,id){
         teamId:st.home>st.away?String(base.home.id):String(base.away.id),
         player:'',playerId:'',x:null,y:null})).reverse();})(), sets,
     situacao:{sets}, updatedAt:Date.now() };
+}
+
+/* Elenco reserva com cache próprio: sucesso guarda 24h, vazio só 3min.
+   Em produção a 1ª tentativa pode voltar vazia (fonte limitando IP de
+   datacenter) e o cache longo das buscas envenenava o elenco pra sempre
+   na instância — local tinha 16/17 e produção "não disponível". Fontes
+   em paralelo (sequencial estourava o tempo do cliente), prioridade
+   Sofascore > TheSportsDB > Wikipédia. */
+const elencoCache=new Map();
+async function elencoReserva(sport,nomeTime){
+  const chave=sport+':'+normNome(nomeLimpoBusca(nomeTime));
+  const hit=elencoCache.get(chave);
+  if(hit&&Date.now()<hit.exp)return hit.v;
+  const [sofa,tsdb,wiki]=await Promise.all([
+    elencoSofascore(sport,nomeTime).catch(()=>[]),
+    elencoTsdb(sport,nomeTime).catch(()=>[]),
+    elencoWikipedia(sport,nomeTime).catch(()=>[])]);
+  const v=sofa.length?{lista:sofa,fonte:'sofascore'}
+    :tsdb.length?{lista:tsdb,fonte:'tsdb'}
+    :{lista:wiki,fonte:wiki.length?'wikipedia':''};
+  elencoCache.set(chave,{v,exp:Date.now()+(v.lista.length?24*3600e3:3*60e3)});
+  return v;
 }
 /* Nome de busca sem o marcador de gênero do 365 ("Osaka Marvelous (F)"):
    com "(F)" a busca do 365scores e do Sofascore volta vazia — era o
@@ -1144,7 +1159,7 @@ async function timesSofascore(sport,nomeTime){
   for(const q of variantesBusca(nomeTime)){
     const busca=await fetchJson(
       `https://www.sofascore.com/api/v1/search/all?q=${encodeURIComponent(q)}`,
-      7*24*3600*1000,4000,UA_DESKTOP).catch(()=>({results:[]}));
+      30*60*1000,4000,UA_DESKTOP).catch(()=>({results:[]}));
     for(const r of busca.results||[]){
       const e=r.entity;
       if(!e||e.type!==0||!e.sport||e.sport.slug!==slug)continue;
@@ -1168,7 +1183,7 @@ async function elencoSofascore(sport,nomeTime){
     let jogadores=[];
     for(const e of (await timesSofascore(sport,nomeTime)).slice(0,4)){
       const j=await fetchJson(`https://www.sofascore.com/api/v1/team/${e.id}/players`,
-        24*3600*1000,4000,UA_DESKTOP).catch(()=>({}));
+        60*60*1000,4000,UA_DESKTOP).catch(()=>({}));
       jogadores=(j.players||[]).map(x=>x.player||x).filter(p=>p&&p.name);
       if(jogadores.length>=7)break;
     }
@@ -1189,7 +1204,7 @@ async function elencoTsdb(sport,nomeTime){
   let melhor=null;
   for(const q of variantesBusca(nomeTime)){
     const j=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/searchteams.php?t=${encodeURIComponent(q)}`,
-      7*24*3600*1000,4000).catch(()=>({teams:null}));
+      30*60*1000,4000).catch(()=>({teams:null}));
     for(const t of j.teams||[]){
       if(normNome(t.strSport||'')!==esporteTsdb)continue;
       const pontos=alvoTokens.filter(w=>normNome(t.strTeam||'').includes(w)).length;
@@ -1199,7 +1214,7 @@ async function elencoTsdb(sport,nomeTime){
   }
   if(!melhor)return [];
   const j=await fetchJson(`https://www.thesportsdb.com/api/v1/json/123/lookup_all_players.php?id=${melhor.t.idTeam}`,
-    24*3600*1000,4500).catch(()=>({player:null}));
+    60*60*1000,4500).catch(()=>({player:null}));
   return (j.player||[]).filter(p=>p&&p.strPlayer).map(p=>{
     const cod=p.strPosition||'';
     return {id:String(p.idPlayer||''),name:p.strPlayer,position:traduzPosicao(sport,cod),
@@ -1217,10 +1232,14 @@ async function elencoWikipedia(sport,nomeTime){
     ?/(setter|outside hitter|middle blocker|opposite( hitter)?|libero|wing spiker)/i
     :/(goalkeeper|left wing|right wing|left back|right back|centre back|center back|pivot|line player)/i;
   const alvoTokens=normNome(nomeLimpoBusca(nomeTime)).split(' ').filter(w=>w.length>=4);
-  const headers={'Api-User-Agent':'JogaeScore/1.0 (placar ao vivo)'};
-  const busca=await fetchJson('https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&formatversion=2&srlimit=8&srsearch='
-    +encodeURIComponent(nomeLimpoBusca(nomeTime)+' '+esporteEn),7*24*3600*1000,4500,headers).catch(()=>null);
-  const titulos=((busca&&busca.query&&busca.query.search)||[]).map(x=>x.title)
+  const headers={'User-Agent':'JogaeScore/1.0 (https://jogaescore.vercel.app; placar ao vivo em 9 esportes)',
+    'Api-User-Agent':'JogaeScore/1.0 (https://jogaescore.vercel.app)'};
+  const consultas=[nomeLimpoBusca(nomeTime)+' '+esporteEn,
+    ...variantesBusca(nomeTime).slice(1).map(v=>v+' '+esporteEn+' team')];
+  const buscas=await Promise.all(consultas.map(q=>fetchJson(
+    'https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&formatversion=2&srlimit=8&srsearch='
+    +encodeURIComponent(q),0,6000,headers).catch(()=>null)));
+  const titulos=[...new Set(buscas.flatMap(b=>((b&&b.query&&b.query.search)||[]).map(x=>x.title)))]
     .map(t=>({t,pontos:alvoTokens.filter(w=>normNome(t).includes(w)).length}))
     .filter(x=>x.pontos>0).sort((a,b)=>b.pontos-a.pontos).slice(0,3);
   const limpaCelula=c=>String(c||'')
@@ -1231,7 +1250,7 @@ async function elencoWikipedia(sport,nomeTime){
     .replace(/\s+/g,' ').trim();
   for(const {t} of titulos){
     const j=await fetchJson('https://en.wikipedia.org/w/api.php?action=parse&prop=wikitext&format=json&formatversion=2&page='
-      +encodeURIComponent(t),24*3600*1000,6000,headers).catch(()=>null);
+      +encodeURIComponent(t),0,7000,headers).catch(()=>null);
     const texto=(j&&j.parse&&j.parse.wikitext)||'';
     if(!texto||!posicoes.test(texto))continue;
     /* só a seção do elenco atual, pra não pegar ex-jogador */
@@ -1979,7 +1998,7 @@ async function transmissaoDaPartida(sport,league,id,base,summary,tv365){
    calendário do time) -> 365scores (busca pelo nome, janelas de 30 dias)
    -> TheSportsDB (últimos eventos). Forma recente sempre entra. */
 const SPORT365={futebol:1,basquete:2,tenis:3,hoquei:4,handebol:5,'futebol-americano':6,beisebol:7,volei:8,rugby:9};
-const normNome=s=>(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+const normNome=s=>(s||'').toLowerCase().replace(/ł/g,'l').replace(/đ/g,'d').replace(/ø/g,'o').replace(/æ/g,'ae').replace(/ß/g,'ss').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
 function rowsEspn(events,teamId,league){
   return (events||[]).filter(e=>{const c=(e.competitions||[])[0]||{};return c.status&&c.status.type&&c.status.type.completed;})
     .map(e=>{
@@ -2133,15 +2152,19 @@ async function teamRecent(sport,league,teamId,name){
     await Promise.race([buscar(),new Promise(r=>setTimeout(()=>{estourou=true;r();},7000))]);
     /* dedupe entre fontes: mesmo adversário+placar em até 36h é o mesmo
        jogo (365 no fuso daqui, Sofascore em UTC virando o dia) */
-    const rows=[];
+    const rows=[];const idsVistos=new Set();
     for(const r of estado.rows.slice().sort((a,b)=>new Date(a.date)-new Date(b.date))){
+      if(r.id&&idsVistos.has(r.id))continue; // mesmo jogo, janela/fonte repetida
       const chave=normNome(nomeLimpoBusca(r.opp)).replace(/ /g,'')+'|'+r.gf+'x'+r.ga;
-      if(rows.some(x=>(x._chave===chave||x._chave.endsWith(chave)||chave.endsWith(x._chave))
-        &&x.fonte!==r.fonte
-        &&Math.abs(new Date(x.date)-new Date(r.date))<36*3600e3))continue;
-      rows.push({...r,_chave:chave});
+      const tokens=normNome(nomeLimpoBusca(r.opp)).split(' ').filter(w=>w.length>=4);
+      if(rows.some(x=>x.gf===r.gf&&x.ga===r.ga
+        &&Math.abs(new Date(x.date)-new Date(r.date))<36*3600e3
+        &&(x._chave===chave||x._chave.endsWith(chave)||chave.endsWith(x._chave)
+          ||tokens.some(w=>x._tokens.some(w2=>w===w2||(w.length>=5&&w2.length>=5&&(w.startsWith(w2)||w2.startsWith(w))))))))continue;
+      if(r.id)idsVistos.add(r.id);
+      rows.push({...r,_chave:chave,_tokens:tokens});
     }
-    rows.forEach(r=>delete r._chave);
+    rows.forEach(r=>{delete r._chave;delete r._tokens;});
     const rowsFinal=rows.slice(-20);
     const out={recent:rowsFinal,fontes:estado.fontes};
     // estourou o teto: cache curto pra tentar de novo logo; completo: 10min
