@@ -362,11 +362,84 @@ const POS_POR_ESPORTE={
   grupos:[['Levantadores',['S']],['Opostos e ponteiros',['OP','O','OH']],['Centrais',['MB']],['Líberos',['L','LI']]]},
  tenis:{pos:{},grupos:[]},
 };
-function posPt(sport,c){const e=POS_POR_ESPORTE[sport];return (e&&e.pos[c])||c||'';}
+function posPt(sport,c){const e=POS_POR_ESPORTE[sport];return (e&&e.pos[c])||traduzPosicao(sport,c);}
 function grupoPos(sport,c){const e=POS_POR_ESPORTE[sport];if(!e)return '';
   for(const [rotulo,siglas] of e.grupos)if(siglas.includes(c))return rotulo;return '';}
 function ordemGrupo(sport,grupo){const e=POS_POR_ESPORTE[sport];if(!e)return 99;
   const i=e.grupos.findIndex(g=>g[0]===grupo);return i<0?99:i;}
+/* Nome da posição como a fonte manda (EN da ESPN/TheSportsDB, PT do
+   365scores) -> PT, POR ESPORTE: "Center" é Pivô no basquete, Centro no
+   hóquei e Center no futebol americano; "Centre Back" é Zagueiro no
+   futebol e Central no handebol. Sem isso a ficha mostrava
+   POSIÇÃO "Point Guard". */
+const POS_NOME_PT={
+ futebol:{'goalkeeper':'Goleiro','defender':'Defensor','centre-back':'Zagueiro','center-back':'Zagueiro',
+  'centre back':'Zagueiro','center back':'Zagueiro','left-back':'Lateral esquerdo','right-back':'Lateral direito',
+  'left back':'Lateral esquerdo','right back':'Lateral direito','wing-back':'Ala','left wing-back':'Ala esquerdo',
+  'right wing-back':'Ala direito','defensive midfield':'Volante','defensive midfielder':'Volante',
+  'central midfield':'Meia central','central midfielder':'Meia central','attacking midfield':'Meia-atacante',
+  'attacking midfielder':'Meia-atacante','left midfield':'Meia esquerda','right midfield':'Meia direita',
+  'midfielder':'Meia','midfield':'Meia','left wing':'Ponta esquerda','right wing':'Ponta direita',
+  'winger':'Ponta','forward':'Atacante','striker':'Atacante','centre-forward':'Centroavante',
+  'center-forward':'Centroavante','centre forward':'Centroavante','center forward':'Centroavante',
+  'second striker':'Segundo atacante','substitute':'Reserva'},
+ basquete:{'point guard':'Armador','shooting guard':'Ala-armador','small forward':'Ala',
+  'power forward':'Ala-pivô','center':'Pivô','centre':'Pivô','guard':'Armador/ala-armador',
+  'forward':'Ala','guard-forward':'Armador/ala','forward-guard':'Ala/armador',
+  'forward-center':'Ala-pivô','center-forward':'Pivô/ala','ala armador':'Ala-armador','ala pivô':'Ala-pivô'},
+ 'futebol-americano':{'quarterback':'Quarterback','running back':'Running back','fullback':'Fullback',
+  'wide receiver':'Wide receiver','tight end':'Tight end','offensive lineman':'Linha ofensiva',
+  'offensive line':'Linha ofensiva','offensive tackle':'Tackle ofensivo','offensive guard':'Guard ofensivo',
+  'center':'Center','defensive lineman':'Linha defensiva','defensive line':'Linha defensiva',
+  'defensive end':'Defensive end','defensive tackle':'Defensive tackle','linebacker':'Linebacker',
+  'inside linebacker':'Linebacker interno','outside linebacker':'Linebacker externo',
+  'cornerback':'Cornerback','safety':'Safety','strong safety':'Strong safety','free safety':'Free safety',
+  'defensive back':'Defensive back','kicker':'Kicker','placekicker':'Kicker','punter':'Punter',
+  'long snapper':'Long snapper'},
+ hoquei:{'goaltender':'Goleiro','goalie':'Goleiro','goalkeeper':'Goleiro','defenseman':'Defensor',
+  'defenceman':'Defensor','defender':'Defensor','left defense':'Defensor esquerdo',
+  'right defense':'Defensor direito','center':'Centro','centre':'Centro','left wing':'Ponta esquerda',
+  'right wing':'Ponta direita','winger':'Ponta','forward':'Atacante'},
+ beisebol:{'pitcher':'Arremessador','starting pitcher':'Arremessador titular',
+  'relief pitcher':'Arremessador reserva','closer':'Arremessador','catcher':'Receptor',
+  'first baseman':'Primeira base','second baseman':'Segunda base','third baseman':'Terceira base',
+  'shortstop':'Interbases','infielder':'Campo interno','outfielder':'Campo externo',
+  'left fielder':'Campo esquerdo','center fielder':'Campo central','centre fielder':'Campo central',
+  'right fielder':'Campo direito','designated hitter':'Rebatedor designado','utility':'Utilitário'},
+ handebol:{'goalkeeper':'Goleiro','left wing':'Ponta esquerda','right wing':'Ponta direita',
+  'left back':'Lateral esquerdo','right back':'Lateral direito','centre back':'Central',
+  'center back':'Central','centre-back':'Central','center-back':'Central','pivot':'Pivô',
+  'line player':'Pivô','back':'Lateral','winger':'Ponta'},
+ rugby:{'prop':'Pilar','loosehead prop':'Pilar','tighthead prop':'Pilar','hooker':'Hooker',
+  'lock':'Segunda linha','second row':'Segunda linha','flanker':'Asa','blindside flanker':'Asa',
+  'openside flanker':'Asa','number eight':'Oitavo','no. 8':'Oitavo','scrum-half':'Scrum-half',
+  'scrum half':'Scrum-half','fly-half':'Abertura','fly half':'Abertura','inside centre':'Centro',
+  'outside centre':'Centro','inside center':'Centro','outside center':'Centro','centre':'Centro',
+  'center':'Centro','wing':'Ponta','winger':'Ponta','fullback':'Fullback','forward':'Avançado','back':'Linha'},
+ volei:{'setter':'Levantador','opposite':'Oposto','opposite hitter':'Oposto','outside hitter':'Ponteiro',
+  'wing spiker':'Ponteiro','middle blocker':'Central','libero':'Líbero','defensive specialist':'Especialista defensivo'},
+ tenis:{'singles':'Simples','doubles':'Duplas'}};
+const ESPORTE_ALIAS_POS={soccer:'futebol',football:'futebol-americano',basketball:'basquete',
+ hockey:'hoquei','ice hockey':'hoquei',baseball:'beisebol',handball:'handebol',volleyball:'volei',tennis:'tenis'};
+function traduzPosicao(sport,valor){
+  const bruto=String(valor||'').trim();if(!bruto)return '';
+  const esp=ESPORTE_ALIAS_POS[String(sport||'').toLowerCase()]||sport;
+  const tabela=(typeof POS_POR_ESPORTE!=='undefined'&&POS_POR_ESPORTE[esp])||null;
+  if(tabela&&tabela.pos[bruto])return tabela.pos[bruto]; // sigla conhecida do esporte
+  const chave=bruto.toLowerCase();
+  const mapa=POS_NOME_PT[esp]||{};
+  if(mapa[chave])return mapa[chave];
+  if(!esp||!POS_NOME_PT[esp]){ // esporte desconhecido: só traduz nome sem ambiguidade
+    const achados=[...new Set(Object.values(POS_NOME_PT).map(m=>m[chave]).filter(Boolean))];
+    if(achados.length===1)return achados[0];
+  }
+  if(bruto.includes('/')){ // ex.: Guard/Forward
+    const partes=bruto.split('/').map(p=>traduzPosicao(esp,p));
+    if(partes.every((p,i)=>p&&p!==bruto.split('/')[i].trim()))return partes.join('/');
+  }
+  if(/^[A-Z0-9-]{1,5}$/.test(bruto))return ''; // sigla crua sem tradução não vai pra tela
+  return bruto; // já em PT (365scores) ou termo consagrado
+}
 /* Nome da posição (PT do 365scores ou EN do TheSportsDB) -> código do esporte */
 const COD_POR_NOME_POS={
   'Quarterback':'QB','Running back':'RB','Running Back':'RB','Wide receiver':'WR',
@@ -389,6 +462,8 @@ async function posicaoRealTSDB(sport,nome){
       if(p&&p.strPosition){
         const cod=codigoPosNome(sport,p.strPosition);
         if(cod)return {position:posPt(sport,cod),grupo:grupoPos(sport,cod),posCod:cod};
+        const traduzida=traduzPosicao(sport,p.strPosition);
+        if(traduzida&&traduzida!==p.strPosition)return {position:traduzida,grupo:'',posCod:''};
       }
     }catch(e){}
     return null;
@@ -606,7 +681,7 @@ async function detalhes365(sport,base){
       .map(m=>{
         const atleta=membros.get(String(m.id))||{};
         const lesao=m.injury||{};
-        return {player:atleta.name||'',position:(m.position||{}).name||'',
+        return {player:atleta.name||'',position:traduzPosicao(sport,(m.position||{}).name||''),
           status:lesao.reason||'Desfalque',detail:lesao.reason||'',
           retorno:lesao.expectedReturn||''};
       }).filter(i=>i.player);
@@ -626,8 +701,7 @@ async function detalhes365(sport,base){
      Ala-pivô/Pivô no basquete) e status titular(1)/reserva(2)/fora(3).
      A ESPN manda só G/F/C genérico no basquete — Bilal Coulibaly, ala,
      aparecia como "Armador". */
-  const normPos365=n=>String(n||'').replace(/^Ala Armador$/,'Ala-armador')
-    .replace(/^Ala Pivô$/,'Ala-pivô');
+  const normPos365=n=>traduzPosicao(sport,n);
   const lineups=[];
   for(const [lado,time] of [['homeCompetitor',base.home],['awayCompetitor',base.away]]){
     const comp=jogo[lado]||{};
@@ -868,7 +942,7 @@ async function getMatch365(sport,id){
       const at=membros.get(String(m.id))||{};
       const cod=(m.formation||{}).shortName||(m.position||{}).name||'';
       return {id:String(m.id),name:at.name||'',
-        position:(m.formation||{}).name||posPt(sport,cod),
+        position:traduzPosicao(sport,(m.formation||{}).name||'')||posPt(sport,cod),
         grupo:grupoPos(sport,cod),posCod:cod,
         lugar:(m.yardFormation||{}).fieldPosition||0,
         jersey:m.jerseyNumber||'',starter:m.status===1,headshot:'',stats:{}};
@@ -926,7 +1000,7 @@ async function elencoSofascore(sport,nomeTime){
     }
     return jogadores.map(p=>{
       const cod=p.position||'';
-      return {id:String(p.id||''),name:p.name,position:posPt(sport,cod),
+      return {id:String(p.id||''),name:p.name,position:traduzPosicao(sport,cod),
         grupo:grupoPos(sport,cod),posCod:cod,jersey:p.jerseyNumber||'',
         starter:false,headshot:'',stats:{}};
     }).sort((a,b)=>(ordemGrupo(sport,a.grupo)-ordemGrupo(sport,b.grupo))
@@ -1021,7 +1095,7 @@ async function getMatch(sport,league,id){
       for(const p of r.roster){
         if(!['SUB','R'].includes(p.posCod)&&p.position&&p.position!=='Reserva')continue;
         const real=porId.get(p.id);
-        if(real&&real.position&&real.position!=='Reserva'){p.position=real.position;p.grupo=real.grupo;p.posCod=real.posCod||p.posCod;}
+        if(real&&real.position&&real.position!=='Reserva'){p.position=traduzPosicao(sport,real.position);p.grupo=real.grupo;p.posCod=real.posCod||p.posCod;}
       }
     });
   }
@@ -1055,7 +1129,7 @@ async function getMatch(sport,league,id){
           .find(c=>POS_POR_ESPORTE[sport].pos[c]===a.position)||'';
         /* boxscore FA não traz posição do atleta: grupo de passes (C/T) é QB */
         if(!cod&&sport==='futebol-americano'&&(g.labels||[]).includes('C/T'))cod='QB';
-        const posicao=a.position||(cod?posPt(sport,cod):'');
+        const posicao=traduzPosicao(sport,a.position)||(cod?posPt(sport,cod):'');
         r.roster.push({id:a.id,name:a.name,position:posicao,grupo:grupoPos(sport,cod),
           posCod:cod,jersey:'',starter:!!a.starter,headshot:a.headshot||'',stats:{}});
         ids.add(a.id);
@@ -1153,7 +1227,7 @@ async function getMatch(sport,league,id){
         const real=porNome.get(normNome(p.name));if(!real)continue;
         if(real.position&&(generica(p)||sport==='basquete')){
           const cod=codigoPosNome(sport,real.position);
-          p.position=cod?posPt(sport,cod):real.position;
+          p.position=cod?posPt(sport,cod):traduzPosicao(sport,real.position);
           if(cod){p.posCod=cod;p.grupo=grupoPos(sport,cod);}
           mexeu=true;
         }
@@ -1170,7 +1244,7 @@ async function getMatch(sport,league,id){
     }
     for(const t of players)for(const g of t.groups||[])for(const a of g.athletes||[]){
       const real=porNome.get(normNome(a.name));
-      if(real&&real.position&&(sport==='basquete'||!a.position))a.position=real.position;
+      if(real&&real.position&&(sport==='basquete'||!a.position))a.position=traduzPosicao(sport,real.position);
       if(sport==='basquete'&&real&&(real.starter||real.bench))a.starter=!!real.starter;
     }
   }
@@ -1183,7 +1257,7 @@ async function getMatch(sport,league,id){
     if(genericos.length)await comTeto(Promise.all(genericos.map(async p=>{
       const real=await posicaoRealTSDB(sport,p.name);
       if(real&&!['G','F'].includes(real.posCod)){
-        p.position=real.position;p.grupo=real.grupo;p.posCod=real.posCod;}
+        p.position=traduzPosicao(sport,real.position);p.grupo=real.grupo;p.posCod=real.posCod;}
     })),6000,null);
   }
   const broadcast=broadcastBase.slice();
@@ -1216,7 +1290,6 @@ async function getMatch(sport,league,id){
         if(i.player&&!grupo.list.some(x=>normNome(x.player)===normNome(i.player)))
           grupo.list.push(i);
     }
-  const POS_SIGLA={A:'ATA',D:'DEF',M:'MEI',G:'GOL',GK:'GOL',F:'ATA'};
   const CAT_DESTAQUE={totalShots:'Chutes',accuratePasses:'Passes certos',
     defensiveInterventions:'Intervenções defensivas',totalGoals:'Gols',goals:'Gols',
     goalAssists:'Assistências',assists:'Assistências',saves:'Defesas do goleiro',
@@ -1230,8 +1303,7 @@ async function getMatch(sport,league,id){
       cat:CAT_DESTAQUE[c.name]||c.displayName||c.name,value:l.displayValue,
       player:(l.athlete||{}).displayName||'',id:String((l.athlete||{}).id||''),
       jersey:(l.athlete||{}).jersey||'',
-      position:POS_SIGLA[((l.athlete||{}).position||{}).abbreviation]
-        ||((l.athlete||{}).position||{}).abbreviation||''})))}))
+      position:posPt(sport,((l.athlete||{}).position||{}).abbreviation||'')})))}))
     .filter(t=>t.list.length);
   /* Lances com cobertura total: ESPN -> 365scores -> MLB oficial.
      Nunca "sem lances" com jogo rolando se existe lance em algum canto. */
@@ -1812,10 +1884,11 @@ async function searchAll(q){
    omitido no cliente — nada de "Sem dados". */
 async function getPlayer(name,ctx={}){
   const alvo=normNome(name);
-  const player={name,team:ctx.team||'',position:ctx.position||'',number:ctx.number||'',
+  const player={name,team:ctx.team||'',position:traduzPosicao(ctx.sport,ctx.position||''),number:ctx.number||'',
     nationality:'',born:'',age:'',birthplace:'',height:'',weight:'',photo:'',foot:'',
     description:'',signing:'',wage:'',career:[]};
-  const preenche=(campo,valor)=>{if(valor&&!player[campo])player[campo]=valor;};
+  const preenche=(campo,valor)=>{if(campo==='position')valor=traduzPosicao(ctx.sport,valor);
+    if(valor&&!player[campo])player[campo]=valor;};
   const espnSport=(SPORTS[ctx.sport]||{}).espn;
   const tarefas=[];
   // ESPN: pelo id da tela ou achando o atleta na busca da ESPN

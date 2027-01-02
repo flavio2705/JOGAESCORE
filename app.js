@@ -45,6 +45,83 @@ function diaLabel(iso){const d=new Date(iso+'T12:00:00');const h=hoje();
   if(iso===amanha)return'Jogos de amanhã';
   return d.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit'});}
 const fmt1=n=>Number(n).toFixed(1).replace('.',',');
+/* Posição sempre em PT na tela (ficha, escalação, desfalques,
+   destaques, elenco) — defesa mesmo se a API mandar EN. */
+/* Nome da posição como a fonte manda (EN da ESPN/TheSportsDB, PT do
+   365scores) -> PT, POR ESPORTE: "Center" é Pivô no basquete, Centro no
+   hóquei e Center no futebol americano; "Centre Back" é Zagueiro no
+   futebol e Central no handebol. Sem isso a ficha mostrava
+   POSIÇÃO "Point Guard". */
+const POS_NOME_PT={
+ futebol:{'goalkeeper':'Goleiro','defender':'Defensor','centre-back':'Zagueiro','center-back':'Zagueiro',
+  'centre back':'Zagueiro','center back':'Zagueiro','left-back':'Lateral esquerdo','right-back':'Lateral direito',
+  'left back':'Lateral esquerdo','right back':'Lateral direito','wing-back':'Ala','left wing-back':'Ala esquerdo',
+  'right wing-back':'Ala direito','defensive midfield':'Volante','defensive midfielder':'Volante',
+  'central midfield':'Meia central','central midfielder':'Meia central','attacking midfield':'Meia-atacante',
+  'attacking midfielder':'Meia-atacante','left midfield':'Meia esquerda','right midfield':'Meia direita',
+  'midfielder':'Meia','midfield':'Meia','left wing':'Ponta esquerda','right wing':'Ponta direita',
+  'winger':'Ponta','forward':'Atacante','striker':'Atacante','centre-forward':'Centroavante',
+  'center-forward':'Centroavante','centre forward':'Centroavante','center forward':'Centroavante',
+  'second striker':'Segundo atacante','substitute':'Reserva'},
+ basquete:{'point guard':'Armador','shooting guard':'Ala-armador','small forward':'Ala',
+  'power forward':'Ala-pivô','center':'Pivô','centre':'Pivô','guard':'Armador/ala-armador',
+  'forward':'Ala','guard-forward':'Armador/ala','forward-guard':'Ala/armador',
+  'forward-center':'Ala-pivô','center-forward':'Pivô/ala','ala armador':'Ala-armador','ala pivô':'Ala-pivô'},
+ 'futebol-americano':{'quarterback':'Quarterback','running back':'Running back','fullback':'Fullback',
+  'wide receiver':'Wide receiver','tight end':'Tight end','offensive lineman':'Linha ofensiva',
+  'offensive line':'Linha ofensiva','offensive tackle':'Tackle ofensivo','offensive guard':'Guard ofensivo',
+  'center':'Center','defensive lineman':'Linha defensiva','defensive line':'Linha defensiva',
+  'defensive end':'Defensive end','defensive tackle':'Defensive tackle','linebacker':'Linebacker',
+  'inside linebacker':'Linebacker interno','outside linebacker':'Linebacker externo',
+  'cornerback':'Cornerback','safety':'Safety','strong safety':'Strong safety','free safety':'Free safety',
+  'defensive back':'Defensive back','kicker':'Kicker','placekicker':'Kicker','punter':'Punter',
+  'long snapper':'Long snapper'},
+ hoquei:{'goaltender':'Goleiro','goalie':'Goleiro','goalkeeper':'Goleiro','defenseman':'Defensor',
+  'defenceman':'Defensor','defender':'Defensor','left defense':'Defensor esquerdo',
+  'right defense':'Defensor direito','center':'Centro','centre':'Centro','left wing':'Ponta esquerda',
+  'right wing':'Ponta direita','winger':'Ponta','forward':'Atacante'},
+ beisebol:{'pitcher':'Arremessador','starting pitcher':'Arremessador titular',
+  'relief pitcher':'Arremessador reserva','closer':'Arremessador','catcher':'Receptor',
+  'first baseman':'Primeira base','second baseman':'Segunda base','third baseman':'Terceira base',
+  'shortstop':'Interbases','infielder':'Campo interno','outfielder':'Campo externo',
+  'left fielder':'Campo esquerdo','center fielder':'Campo central','centre fielder':'Campo central',
+  'right fielder':'Campo direito','designated hitter':'Rebatedor designado','utility':'Utilitário'},
+ handebol:{'goalkeeper':'Goleiro','left wing':'Ponta esquerda','right wing':'Ponta direita',
+  'left back':'Lateral esquerdo','right back':'Lateral direito','centre back':'Central',
+  'center back':'Central','centre-back':'Central','center-back':'Central','pivot':'Pivô',
+  'line player':'Pivô','back':'Lateral','winger':'Ponta'},
+ rugby:{'prop':'Pilar','loosehead prop':'Pilar','tighthead prop':'Pilar','hooker':'Hooker',
+  'lock':'Segunda linha','second row':'Segunda linha','flanker':'Asa','blindside flanker':'Asa',
+  'openside flanker':'Asa','number eight':'Oitavo','no. 8':'Oitavo','scrum-half':'Scrum-half',
+  'scrum half':'Scrum-half','fly-half':'Abertura','fly half':'Abertura','inside centre':'Centro',
+  'outside centre':'Centro','inside center':'Centro','outside center':'Centro','centre':'Centro',
+  'center':'Centro','wing':'Ponta','winger':'Ponta','fullback':'Fullback','forward':'Avançado','back':'Linha'},
+ volei:{'setter':'Levantador','opposite':'Oposto','opposite hitter':'Oposto','outside hitter':'Ponteiro',
+  'wing spiker':'Ponteiro','middle blocker':'Central','libero':'Líbero','defensive specialist':'Especialista defensivo'},
+ tenis:{'singles':'Simples','doubles':'Duplas'}};
+const ESPORTE_ALIAS_POS={soccer:'futebol',football:'futebol-americano',basketball:'basquete',
+ hockey:'hoquei','ice hockey':'hoquei',baseball:'beisebol',handball:'handebol',volleyball:'volei',tennis:'tenis'};
+const SIGLA_POS_PT={PG:'Armador',SG:'Ala-armador',SF:'Ala',PF:'Ala-pivô',GK:'Goleiro',
+ QB:'Quarterback',WR:'Wide receiver',TE:'Tight end',RB:'Running back',DH:'Rebatedor designado',
+ SS:'Interbases',OP:'Oposto',OH:'Ponteiro',MB:'Central',PV:'Pivô',SH:'Scrum-half',FH:'Abertura'};
+function traduzPosicao(sport,valor){
+  const bruto=String(valor||'').trim();if(!bruto)return '';
+  const esp=ESPORTE_ALIAS_POS[String(sport||'').toLowerCase()]||sport;
+    if(SIGLA_POS_PT[bruto]&&bruto!=='SS'||(bruto==='SS'&&esp==='beisebol'))return SIGLA_POS_PT[bruto];
+  const chave=bruto.toLowerCase();
+  const mapa=POS_NOME_PT[esp]||{};
+  if(mapa[chave])return mapa[chave];
+  if(!esp||!POS_NOME_PT[esp]){ // esporte desconhecido: só traduz nome sem ambiguidade
+    const achados=[...new Set(Object.values(POS_NOME_PT).map(m=>m[chave]).filter(Boolean))];
+    if(achados.length===1)return achados[0];
+  }
+  if(bruto.includes('/')){ // ex.: Guard/Forward
+    const partes=bruto.split('/').map(p=>traduzPosicao(esp,p));
+    if(partes.every((p,i)=>p&&p!==bruto.split('/')[i].trim()))return partes.join('/');
+  }
+  if(/^[A-Z0-9-]{1,5}$/.test(bruto))return ''; // sigla crua sem tradução não vai pra tela
+  return bruto; // já em PT (365scores) ou termo consagrado
+}
 const carregando=()=>'<div class="carregando" role="status" aria-label="Carregando"><span class="bolinhas"><i></i><i></i><i></i></span>Carregando</div>';
 const bolinhas=()=>'<span class="bolinhas" role="status" aria-label="Carregando"><i></i><i></i><i></i></span>';
 function toast(msg){const t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,6000);
@@ -302,8 +379,7 @@ async function abrirJogador(nome,aoVivoStats,matchInfo,ctx={}){
     const {player,wiki}=await api('/api/player?'+qs.toString());
     const nasc=player.born?new Date(player.born+'T12:00:00').toLocaleDateString('pt-BR')
       +(player.age?' ('+player.age+' anos)':''):(player.age?player.age+' anos':'');
-    const POS_PT={'Attacking Midfield':'Meia-atacante','Central Midfield':'Meia central','Defensive Midfield':'Volante','Left Wing':'Ponta esquerda','Right Wing':'Ponta direita','Centre-Forward':'Centroavante','Second Striker':'Segundo atacante','Left-Back':'Lateral esquerdo','Right-Back':'Lateral direito','Centre-Back':'Zagueiro','Goalkeeper':'Goleiro','Midfielder':'Meia','Forward':'Atacante','Defender':'Defensor','Striker':'Atacante','Winger':'Ponta'};
-    const posPtFicha=POS_PT[player.position]||player.position;
+    const posPtFicha=traduzPosicao(ctx.sport||S.sport,player.position);
     const NAC_PT={'Uruguay':'Uruguai','Brazil':'Brasil','Argentina':'Argentina','England':'Inglaterra','Spain':'Espanha','France':'França','Germany':'Alemanha','Italy':'Itália','Portugal':'Portugal','Netherlands':'Holanda','United States':'Estados Unidos','Colombia':'Colômbia','Chile':'Chile','Paraguay':'Paraguai','Peru':'Peru','Ecuador':'Equador','Venezuela':'Venezuela','Mexico':'México'};
     const virgulaF=x=>String(x||'').replace(/(\d)\.(\d)/g,'$1,$2');
     const dados=`<div class="sobre-grade">${[['Time',player.team],['Posição',posPtFicha],['Número',player.number],
@@ -733,7 +809,7 @@ function htmlDesfalques(d){
     t.list.map(i=>`<button class="jogador-linha" data-jogador="${esc(i.player)}">
       ${fotoJogador({name:i.player,id:''})}
       <span class="info"><b>${esc(i.player)}</b>
-      <small>${esc([i.position,i.detail||i.status,i.retorno?'volta: '+i.retorno:''].filter(Boolean).join(' · '))}</small></span>
+      <small>${esc([traduzPosicao(d.match&&d.match.sport,i.position),i.detail||i.status,i.retorno?'volta: '+i.retorno:''].filter(Boolean).join(' · '))}</small></span>
       <span class="desfalque-selo">fora</span></button>`).join('')).join('');
   return `<div id="bloco-desfalques">${bloco('desfalques','Lesionados e desfalques',corpo,{classe:'cartao-lista'})}</div>`;
 }
@@ -804,7 +880,7 @@ function htmlDestaques(d){
         ${l.list.map(x=>`<button class="destaque-linha" data-jogador="${esc(x.player)}">
           ${fotoJogador({name:x.player,id:x.id})}
           <span class="info"><b>${esc(x.player)}</b>
-          <small>${esc(x.cat)}${x.position?' · '+esc(x.position):''}${x.jersey?' · nº '+esc(x.jersey):''}</small></span>
+          <small>${esc(x.cat)}${x.position?' · '+esc(traduzPosicao(m.sport,x.position)):''}${x.jersey?' · nº '+esc(x.jersey):''}</small></span>
           <span class="destaque-valor">${esc(x.value)}</span></button>`).join('')}</div>`:'').join('')}</div>`;
   }
   const porTime=[[],[]];
@@ -819,7 +895,7 @@ function htmlDestaques(d){
       const impacto=Number(st.totalGoals||0)*3+Number(st.goalAssists||0)*2+Number(st.shotsOnTarget||0)
         +Number(st.saves||0)*1.5+Number(st.totalShots||0)*.3;
       if(impacto>0)porTime[ti].push({nome:p.name,id:p.id,v:fmt1(notaJogador(st)),
-        cat:Number(st.totalGoals||0)>0?st.totalGoals+(Number(st.totalGoals)>1?' gols':' gol'):(p.position||'nota'),imp:impacto});
+        cat:Number(st.totalGoals||0)>0?st.totalGoals+(Number(st.totalGoals)>1?' gols':' gol'):(traduzPosicao(m.sport,p.position)||'nota'),imp:impacto});
     }});
   }
   porTime.forEach(l=>l.sort((a,b)=>b.imp-a.imp));
@@ -1416,9 +1492,9 @@ function htmlEscalacao(d){
     const entrou=!p.starter&&(Number(st.subIns||0)>0||Number(st.appearances||0)>0);
     const jogou=p.starter||entrou||Number(st.totalGoals||0)+Number(st.goalAssists||0)+Number(st.totalShots||0)
       +Number(st.saves||0)+Number(st.foulsCommitted||0)+Number(st.yellowCards||0)>0;
-    return `<button class="jogador-linha ${r&&!r.provavel&&!p.starter&&!jogou?'nao-jogou':''}" data-jogador="${esc(p.name)}" data-ctx='${esc(JSON.stringify({id:p.id||'',position:p.position||'',number:p.jersey||''}))}'>
+    return `<button class="jogador-linha ${r&&!r.provavel&&!p.starter&&!jogou?'nao-jogou':''}" data-jogador="${esc(p.name)}" data-ctx='${esc(JSON.stringify({id:p.id||'',position:traduzPosicao(d.match.sport,p.position),number:p.jersey||''}))}'>
       ${fotoJogador(p)}
-      <span class="info"><b>${esc(p.name)}</b><small>${esc(p.position)}${p.jersey?' · nº '+esc(p.jersey):''}${entrou?' · entrou':''}</small></span>
+      <span class="info"><b>${esc(p.name)}</b><small>${esc(traduzPosicao(d.match.sport,p.position))}${p.jersey?' · nº '+esc(p.jersey):''}${entrou?' · entrou':''}</small></span>
       ${r&&!r.provavel&&jogou&&Object.keys(st).length?`<span class="nota">${fmt1(notaJogador(st))}</span>`:''}
       <span class="jogador-seta">›</span></button>`;};
   (d.rosters||[]).forEach((r,i)=>{
@@ -1450,7 +1526,7 @@ function htmlEscalacao(d){
       html+=bloco('esc'+i,times[i]?times[i].name:'Time',g.athletes.map(a=>
         `<button class="jogador-linha" data-jogador="${esc(a.name)}" data-stats='${esc(JSON.stringify(g.labels.map((l,j)=>({l,v:a.stats[j]}))))}'>
         ${fotoJogador(a)}
-        <span class="info"><b>${esc(a.name)}</b><small>${esc(a.position)}${a.starter?' · titular':''}</small></span>
+        <span class="info"><b>${esc(a.name)}</b><small>${esc(traduzPosicao(d.match.sport,a.position))}${a.starter?' · titular':''}</small></span>
         <span class="num">${esc(a.stats[0]||'')}</span><span class="jogador-seta">›</span></button>`).join(''),{classe:'cartao-lista'});
     });
   }
@@ -1857,7 +1933,7 @@ async function telaClube(){
         :cadeadoHtml('Valores do elenco são do Premium.');
       const virgula=x=>String(x||'').replace(/(\d)\.(\d)/g,'$1,$2');
       const gruposElenco=new Map();
-      for(const p of d.roster){const g=p.position||'Elenco';if(!gruposElenco.has(g))gruposElenco.set(g,[]);gruposElenco.get(g).push(p);}
+      for(const p of d.roster){const g=traduzPosicao((S.club&&S.club.sport)||S.sport,p.position)||'Elenco';if(!gruposElenco.has(g))gruposElenco.set(g,[]);gruposElenco.get(g).push(p);}
       c.innerHTML=bloco('valores','Valores',valores,{dentro:true,classe:'cartao-analise'})+
         (d.roster.length?[...gruposElenco.entries()].map(([g,ps])=>
           bloco('elenco:'+g,`${g} · ${ps.length}`,ps.map(p=>
