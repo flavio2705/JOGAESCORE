@@ -6,15 +6,61 @@
 <title>JogaêScore — placar ao vivo e estatísticas</title>
 <meta name="description" content="Placar ao vivo a cada segundo, estatísticas, projeções e ficha de clubes e jogadores em 9 esportes.">
 <meta name="theme-color" content="#0b0f14">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="JogaêScore">
+<script>
+  // Guarda o convite de instalação assim que o navegador oferecer,
+  // pro botão "Baixar o app" disparar quando o Flávio tocar.
+  window.__jsInstallPrompt=null;
+  addEventListener('beforeinstallprompt',e=>{e.preventDefault();window.__jsInstallPrompt=e;
+    const b=document.getElementById('instalar-wrap');if(b&&!matchMedia('(display-mode: standalone)').matches&&sessionStorage.getItem('instalar-fechado')!=='1')b.hidden=false;});
+</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,500;0,600;0,700;0,800;1,700;1,800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=29">
+<link rel="stylesheet" href="style.css?v=30">
 </head>
 <body>
+<div id="splash" aria-hidden="true">
+  <div class="splash-logo"><span class="splash-selo">J<span class="splash-ponto"></span></span><span class="splash-nome">Jogaê<strong>Score</strong><i>.</i></span></div>
+  <div class="splash-sub">placar ao vivo · 9 esportes</div>
+  <div class="splash-barra"><span></span></div>
+</div>
+<style>
+#splash{position:fixed;inset:0;z-index:100;background:radial-gradient(120% 90% at 50% 0%,#123524 0%,#0b0f14 55%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;transition:opacity .35s ease,visibility .35s}
+#splash.sai{opacity:0;visibility:hidden;pointer-events:none}
+.splash-logo{display:flex;align-items:center;gap:14px;animation:splash-entra .55s cubic-bezier(.2,1.4,.4,1) both}
+.splash-selo{position:relative;background:linear-gradient(135deg,#22c55e,#16a34a);color:#fff;font-family:Archivo,system-ui,sans-serif;font-weight:900;font-style:italic;font-size:52px;width:88px;height:88px;display:grid;place-items:center;border-radius:22px;transform:skewX(-8deg);box-shadow:0 14px 40px rgba(34,197,94,.45)}
+.splash-ponto{position:absolute;top:9px;right:9px;width:15px;height:15px;border-radius:50%;background:#ef4444;animation:splash-pulsa 1s infinite}
+.splash-nome{font-family:Archivo,system-ui,sans-serif;font-size:44px;font-weight:800;font-style:italic;color:#eef3f8;letter-spacing:-.5px}
+.splash-nome strong{color:#22c55e}.splash-nome i{color:#ef4444;font-style:normal}
+.splash-sub{color:#93a3b5;font-size:14px;font-weight:600;letter-spacing:.4px;animation:splash-entra .55s .12s cubic-bezier(.2,1.4,.4,1) both}
+.splash-barra{width:150px;height:5px;border-radius:99px;background:#1a232f;overflow:hidden;margin-top:8px}
+.splash-barra span{display:block;height:100%;width:40%;border-radius:99px;background:#22c55e;animation:splash-corre .9s ease-in-out infinite}
+@keyframes splash-entra{from{opacity:0;transform:translateY(16px) scale(.94)}to{opacity:1;transform:none}}
+@keyframes splash-pulsa{50%{opacity:.3;transform:scale(.8)}}
+@keyframes splash-corre{0%{transform:translateX(-110%)}100%{transform:translateX(390%)}}
+@media(max-width:420px){.splash-selo{width:72px;height:72px;font-size:43px;border-radius:18px}.splash-nome{font-size:36px}}
+@media(prefers-reduced-motion:reduce){.splash-logo,.splash-sub,.splash-barra span,.splash-ponto{animation:none}}
+</style>
+<script>
+(function(){var s=document.getElementById('splash');if(!s)return;
+  if(sessionStorage.getItem('splash-vista')){s.remove();return;}
+  sessionStorage.setItem('splash-vista','1');
+  var t0=Date.now(),saiu=false;
+  function sair(){if(saiu)return;saiu=true;s.classList.add('sai');setTimeout(function(){s.remove();},400);}
+  s.addEventListener('click',sair);
+  // curta: some assim que a página monta (mín. 850ms pra animação respirar, máx. 1,8s)
+  function pronto(){setTimeout(sair,Math.max(0,850-(Date.now()-t0)));}
+  if(document.readyState!=='loading')pronto();else document.addEventListener('DOMContentLoaded',pronto);
+  setTimeout(sair,1800);
+})();
+</script>
 <header id="topo">
   <div class="logo" aria-label="JogaêScore">
     <span class="logo-selo">J<span class="logo-ponto"></span></span>
@@ -34,9 +80,13 @@
   <button data-aba="meus">★ Meus times</button>
   <button data-aba="busca">Buscar time</button>
 </nav>
+<div id="instalar-wrap" hidden>
+  <button id="btn-instalar">📲 Baixar o app · joga da tela inicial</button>
+  <button id="btn-instalar-x" aria-label="Fechar">✕</button>
+</div>
 <main id="app"><div class="carregando">Carregando…</div></main>
 <div id="toast" hidden></div>
 <div id="modal" hidden></div>
-<script src="app.js?v=29"></script>
+<script src="app.js?v=30"></script>
 </body>
 </html>

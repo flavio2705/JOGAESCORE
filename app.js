@@ -422,6 +422,25 @@ $('#btn-sino').addEventListener('click',async()=>{
   renderTopo();toast(avisos?'Avisos de gol ligados 🔔':'Avisos desligados');});
 $('#btn-premium').addEventListener('click',abrirPremium);
 $('#btn-atualizar').addEventListener('click',()=>{ultimaAtualizacao=Date.now();render(false);});
+/* ---------- baixar o app (igual Torre) ---------- */
+(function(){
+  const wrap=$('#instalar-wrap');if(!wrap)return;
+  const instalado=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+  const mostrar=()=>{wrap.hidden=instalado()||sessionStorage.getItem('instalar-fechado')==='1';};
+  mostrar();
+  addEventListener('beforeinstallprompt',e=>{e.preventDefault();window.__jsInstallPrompt=e;mostrar();});
+  addEventListener('appinstalled',()=>{window.__jsInstallPrompt=null;wrap.hidden=true;
+    toast('Pronto! O JogaêScore tá na tua tela inicial 🎉');});
+  $('#btn-instalar-x').addEventListener('click',()=>{sessionStorage.setItem('instalar-fechado','1');wrap.hidden=true;});
+  $('#btn-instalar').addEventListener('click',async()=>{
+    const p=window.__jsInstallPrompt;
+    if(p){p.prompt();const c=await p.userChoice.catch(()=>null);window.__jsInstallPrompt=null;
+      if(c&&c.outcome==='accepted')wrap.hidden=true;return;}
+    const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+    toast(ios?'No iPhone: toca em Compartilhar (quadradinho com setinha) e depois em "Adicionar à Tela de Início" 📲'
+      :'Toca no menu do navegador (⋮) e escolhe "Instalar app" ou "Adicionar à tela inicial" 📲');
+  });
+})();
 $('#btn-conta').addEventListener('click',()=>{
   if(!contaAtual)return abrirConta('cadastro');
   abrirModal(`<button class="fechar" data-fechar aria-label="Fechar">✕</button>
