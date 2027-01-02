@@ -23,7 +23,7 @@ const DIA = 24 * 60 * 60 * 1000;
 
 /* ---------------- persistência (trocar por Neon na publicação) ---------------- */
 const ARQUIVO = path.join(__dirname, 'contas.json');
-let db = { contas: {}, sessoes: {}, testePorEmail: {}, testePorAparelho: {} };
+let db = { contas: {}, sessoes: {}, testePorEmail: {}, testePorAparelho: {}, feedbacks: [] };
 if (!process.env.VERCEL) {
   try { db = Object.assign(db, JSON.parse(fs.readFileSync(ARQUIVO, 'utf8'))); } catch (e) { /* começa vazio */ }
 }
@@ -211,6 +211,35 @@ function creditarPremium(email, meses = 1) {
   salvar(); return true;
 }
 
+/* ---------------- feedback (botão no final da página) ----------------
+   Salva no mesmo estado (Neon em produção, arquivo local no teste).
+   Nenhum e-mail do dono aparece no site; contato é opcional, de quem
+   manda. Limite simples anti-spam por IP/aparelho. */
+const TIPOS_FEEDBACK = ['erro', 'bug', 'elogio', 'ajuda', 'outro'];
+async function registrarFeedback({ tipo, mensagem, contato, pagina, deviceId, ip } = {}) {
+  const texto = String(mensagem || '').trim();
+  if (texto.length < 3) return { erro: 'Escreve a mensagem pra gente.' };
+  if (texto.length > 2000) return { erro: 'Mensagem muito longa (máx. 2000 letras).' };
+  const agora = Date.now();
+  db.feedbacks = Array.isArray(db.feedbacks) ? db.feedbacks : [];
+  const chave = String(deviceId || ip || '');
+  const recentes = db.feedbacks.filter(f => f.chave === chave && agora - f.em < 3600 * 1000);
+  if (chave && recentes.length >= 5)
+    return { erro: 'Muitas mensagens seguidas. Tenta de novo daqui a pouco.' };
+  const item = {
+    id: 'fb-' + agora.toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+    tipo: TIPOS_FEEDBACK.includes(tipo) ? tipo : 'outro',
+    mensagem: texto,
+    contato: String(contato || '').trim().slice(0, 120),
+    pagina: String(pagina || '').slice(0, 200),
+    chave, em: agora,
+  };
+  db.feedbacks.push(item);
+  if (db.feedbacks.length > 1000) db.feedbacks = db.feedbacks.slice(-1000);
+  await salvar();
+  return { ok: true, id: item.id };
+}
+
 module.exports = { PRECO_PREMIUM, TESTE_DIAS, normalizarEmail, statusPremium, pronto, temBanco,
-  cadastrar, verificarEmail, entrar, status, sair, assinar, creditarPremium,
+  cadastrar, verificarEmail, entrar, status, sair, assinar, creditarPremium, registrarFeedback,
   _db: db, _salvar: salvar }; // _db só pro smoke test simular o tempo passando

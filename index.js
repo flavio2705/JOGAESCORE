@@ -1836,7 +1836,7 @@ async function transmissaoDaPartida(sport,league,id,base,summary,tv365){
    -> TheSportsDB (últimos eventos). Forma recente sempre entra. */
 const SPORT365={futebol:1,basquete:2,tenis:3,hoquei:4,handebol:5,'futebol-americano':6,beisebol:7,volei:8,rugby:9};
 const normNome=s=>(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
-function rowsEspn(events,teamId){
+function rowsEspn(events,teamId,league){
   return (events||[]).filter(e=>{const c=(e.competitions||[])[0]||{};return c.status&&c.status.type&&c.status.type.completed;})
     .map(e=>{
       const c=(e.competitions||[])[0];const cs=c.competitors||[];
@@ -1844,8 +1844,15 @@ function rowsEspn(events,teamId){
       const op=cs.find(x=>String(x.team.id)!==String(teamId))||{};
       const gf=Number(me.score&&me.score.value!=null?me.score.value:me.score);
       const ga=Number(op.score&&op.score.value!=null?op.score.value:op.score);
-      return {date:e.date,gf:isNaN(gf)?null:gf,ga:isNaN(ga)?null:ga,home:me.homeAway==='home',
+      const casa=cs.find(x=>x.homeAway==='home')||me, fora=cs.find(x=>x.homeAway==='away')||op;
+      const lado=x=>({id:String((x.team||{}).id||''),name:(x.team||{}).displayName||'',
+        abbr:(x.team||{}).abbreviation||'',
+        logo:((x.team||{}).logos&&x.team.logos[0]&&x.team.logos[0].href)||'',
+        score:Number(x.score&&x.score.value!=null?x.score.value:x.score)});
+      /* id+liga+times: tocar na partida passada no Confronto abre ela */
+      return {id:String(e.id||''),league:league||'',date:e.date,gf:isNaN(gf)?null:gf,ga:isNaN(ga)?null:ga,home:me.homeAway==='home',
         opp:(op.team||{}).displayName||'',oppId:String((op.team||{}).id||''),oppLogo:((op.team||{}).logos&&op.team.logos[0]&&op.team.logos[0].href)||'',
+        casa:lado(casa),fora:lado(fora),
         result:gf>ga?'V':gf<ga?'D':'E',fonte:'ESPN'};
     }).filter(r=>r.gf!==null&&r.ga!==null);
 }
@@ -1872,7 +1879,10 @@ async function recent365(sport,name){
       if(h.score==null||a.score==null||h.score<0||a.score<0)continue; // só encerrado
       const souCasa=String(h.id)===String(comp.id);
       const gf=souCasa?h.score:a.score,ga=souCasa?a.score:h.score;
-      rows.push({date:g.startTime,gf,ga,home:souCasa,opp:souCasa?a.name:h.name,oppId:'',
+      rows.push({id:'365-'+g.id,league:g.competitionDisplayName||'',date:g.startTime,gf,ga,home:souCasa,
+        opp:souCasa?a.name:h.name,oppId:String((souCasa?a:h).id||''),
+        casa:{id:String(h.id||''),name:h.name||'',abbr:'',logo:'',score:h.score},
+        fora:{id:String(a.id||''),name:a.name||'',abbr:'',logo:'',score:a.score},
         result:gf>ga?'V':gf<ga?'D':'E',fonte:'365scores'});
     }
   }
@@ -1893,7 +1903,7 @@ async function recentTsdb(name){
 }
 const recentEmAndamento=new Map(); // mesmo time pedido 2x = uma busca só
 async function teamRecent(sport,league,teamId,name){
-  const key=`recent3:${sport}:${league}:${teamId}:${normNome(name)}`;
+  const key=`recent4:${sport}:${league}:${teamId}:${normNome(name)}`;
   const hit=cacheGet(key);if(hit)return hit;
   if(recentEmAndamento.has(key))return recentEmAndamento.get(key);
   const trabalho=(async()=>{
@@ -1911,15 +1921,15 @@ async function teamRecent(sport,league,teamId,name){
         const partes=await Promise.allSettled([null,ano-1].map(season=>
           espn(sport,league,`teams/${teamId}/schedule${season?`?season=${season}`:''}`,10*60*1000,3500)));
         for(const parte of partes)
-          if(parte.status==='fulfilled')juntar(rowsEspn(parte.value.events,teamId),'ESPN');
+          if(parte.status==='fulfilled')juntar(rowsEspn(parte.value.events,teamId,league),'ESPN');
       }
       if(estado.rows.length<8&&temEspn){
         // mesmo time em outra competição da ESPN, tudo em paralelo
         const outras=SPORTS[sport].leagues.slice(0,14).map(l=>l[0]).filter(l=>l!==league);
         const partes=await Promise.allSettled(outras.map(outraLiga=>
           espn(sport,outraLiga,`teams/${teamId}/schedule`,10*60*1000,3000)));
-        for(const parte of partes)
-          if(parte.status==='fulfilled')juntar(rowsEspn(parte.value.events,teamId),'ESPN');
+        partes.forEach((parte,i)=>{
+          if(parte.status==='fulfilled')juntar(rowsEspn(parte.value.events,teamId,outras[i]),'ESPN');});
       }
       if(estado.rows.length<8&&name){
         // 365scores e TheSportsDB ao mesmo tempo, não um depois do outro
@@ -1943,6 +1953,126 @@ async function teamRecent(sport,league,teamId,name){
   })();
   recentEmAndamento.set(key,trabalho);
   try{return await trabalho;}finally{recentEmAndamento.delete(key);}
+}
+
+
+/* ---------------- projeção individual por jogador (Premium) ----------------
+   Forma recente + média da temporada + minutos + confronto direto contra
+   o adversário + mando, cruzados por jogador dos dois times. Fonte:
+   gamelog da ESPN (esportes ESPN, incl. tênis) e médias da temporada do
+   Sofascore (handebol/vôlei, quando o elenco vem de lá — id prefixado
+   's'). Sem amostra na fonte, o cliente distribui por posição. */
+const numStat=v=>{
+  if(v==null)return null;
+  const s=String(v).trim();
+  if(!s||s==='-'||s==='--')return null;
+  const feito=s.match(/^(-?\d+(?:\.\d+)?)\s*-\s*\d+(?:\.\d+)?$/); // "7-16" = feitos-tentados
+  if(feito)return Number(feito[1]);
+  const n=parseFloat(s.replace('%','').replace(',','.'));
+  return isNaN(n)?null:n;
+};
+function projetarSerie(jogos){ // jogos: [{data,oppId,casa,stats:{nome:valor}}] cronológico
+  const nomes=new Set();
+  for(const j of jogos)for(const k of Object.keys(j.stats))nomes.add(k);
+  const media=(lista,k)=>{
+    const vs=lista.map(j=>j.stats[k]).filter(v=>v!=null);
+    return vs.length?vs.reduce((a,b)=>a+b,0)/vs.length:null;};
+  const ult5=jogos.slice(-5),ult10=jogos.slice(-10);
+  const stats={};
+  for(const k of nomes){
+    if(/pct|percentage/i.test(k))continue;
+    const temporada=media(jogos,k),recente=media(ult5,k),dez=media(ult10,k);
+    if(temporada==null)continue;
+    /* forma recente manda, temporada segura a amostra */
+    let proj=recente!=null&&dez!=null?0.45*recente+0.25*dez+0.30*temporada:temporada;
+    stats[k]={temporada:+temporada.toFixed(2),
+      ult5:recente!=null?+recente.toFixed(2):null,proj:+proj.toFixed(2)};
+  }
+  return stats;
+}
+async function gamelogEspn(sport,league,athleteId,oppId,casa){
+  const espnSport=(SPORTS[sport]||{}).espn;if(!espnSport||!athleteId)return null;
+  const j=await fetchJson(
+    `https://site.web.api.espn.com/apis/common/v3/sports/${espnSport}/${league}/athletes/${athleteId}/gamelog`,
+    30*60*1000,4500).catch(()=>null);
+  if(!j||!j.names||!j.seasonTypes)return null;
+  const eventos=j.events||{};
+  const jogos=[];
+  for(const st of j.seasonTypes)for(const cat of st.categories||[])
+    for(const ev of cat.events||[]){
+      const info=eventos[ev.eventId]||{};
+      const stats={};
+      (j.names||[]).forEach((nome,i)=>{const v=numStat((ev.stats||[])[i]);if(v!=null)stats[nome]=v;});
+      if(!Object.keys(stats).length)continue;
+      jogos.push({data:info.gameDate||'',oppId:String((info.opponent||{}).id||''),
+        casa:info.atVs==='vs',stats});
+    }
+  jogos.sort((a,b)=>new Date(a.data)-new Date(b.data));
+  /* só a temporada corrente (últimos 12 meses) pra forma não misturar ano velho */
+  const corte=Date.now()-370*864e5;
+  const recentes=jogos.filter(j2=>!j2.data||new Date(j2.data).getTime()>=corte);
+  const amostra=recentes.length>=3?recentes:jogos.slice(-20);
+  if(!amostra.length)return null;
+  const stats=projetarSerie(amostra);
+  /* confronto direto + mando: ajuste pequeno e só com amostra */
+  const contra=amostra.filter(j2=>oppId&&j2.oppId===String(oppId));
+  const mando=amostra.filter(j2=>j2.casa===!!casa);
+  for(const k of Object.keys(stats)){
+    const mediaDe=lista=>{
+      const vs=lista.map(j2=>j2.stats[k]).filter(v=>v!=null);
+      return vs.length?vs.reduce((a,b)=>a+b,0)/vs.length:null;};
+    const vsOpp=contra.length?mediaDe(contra):null;
+    const vsMando=mando.length>=3?mediaDe(mando):null;
+    if(vsOpp!=null)stats[k].contra=+vsOpp.toFixed(2);
+    let proj=stats[k].proj;
+    if(vsOpp!=null)proj=proj*0.85+vsOpp*0.15;
+    if(vsMando!=null)proj=proj*0.9+vsMando*0.1;
+    stats[k].proj=+proj.toFixed(2);
+  }
+  const minutos=stats.minutes||stats.minutesPlayed||null;
+  return {jogos:amostra.length,fonte:'ESPN',
+    minutos:minutos?{temporada:minutos.temporada,ult5:minutos.ult5,proj:minutos.proj}:null,
+    stats};
+}
+async function mediasSofascore(playerId){
+  const UA_DESKTOP={'User-Agent':'Mozilla/5.0'};
+  const temporadas=await fetchJson(
+    `https://www.sofascore.com/api/v1/player/${playerId}/statistics/seasons`,
+    24*3600*1000,4500,UA_DESKTOP).catch(()=>null);
+  const ligas=(temporadas&&temporadas.uniqueTournamentSeasons)||[];
+  for(const liga of ligas.slice(0,3)){
+    const season=(liga.seasons||[])[0];if(!season)continue;
+    const j=await fetchJson(
+      `https://www.sofascore.com/api/v1/player/${playerId}/unique-tournament/${liga.uniqueTournament.id}/season/${season.id}/statistics/overall`,
+      6*3600*1000,4500,UA_DESKTOP).catch(()=>null);
+    const st=j&&j.statistics;
+    if(!st||!st.appearances)continue;
+    const stats={};
+    for(const [k,v] of Object.entries(st)){
+      if(typeof v!=='number'||/percentage|^id$/.test(k))continue;
+      const media=v/st.appearances;
+      if(media>0)stats[k]={temporada:+media.toFixed(2),ult5:null,proj:+media.toFixed(2)};
+    }
+    if(Object.keys(stats).length)
+      return {jogos:st.appearances,fonte:'Sofascore',minutos:null,stats};
+  }
+  return null;
+}
+async function projecoesJogadores(sport,league,homeId,awayId,idsHome,idsAway){
+  const um=async(id,oppId,casa)=>{
+    const cru=String(id||'').trim();if(!cru)return null;
+    try{
+      if(cru.startsWith('s'))return await mediasSofascore(cru.slice(1));
+      if(sport==='handebol'||sport==='volei')return null; // id 365 não é Sofascore
+      return await gamelogEspn(sport,league,cru,oppId,casa);
+    }catch(e){return null;}
+  };
+  const [casa,fora]=await Promise.all([
+    Promise.all((idsHome||[]).slice(0,16).map(id=>um(id,awayId,true))),
+    Promise.all((idsAway||[]).slice(0,16).map(id=>um(id,homeId,false)))]);
+  const montar=(ids,lista)=>Object.fromEntries((ids||[]).slice(0,16)
+    .map((id,i)=>[String(id).replace(/^s/,''),lista[i]]).filter(([,v])=>v));
+  return {casa:montar(idsHome,casa),fora:montar(idsAway,fora)};
 }
 
 /* ---------------- tabelas / clube / busca ---------------- */
@@ -2294,6 +2424,18 @@ async function handler(req,res){
     if(p==='/api/match') return send(res,200,JSON.stringify(await getMatch(q.get('sport'),q.get('league'),q.get('id'))));
     if(p==='/api/team-stats') return send(res,200,JSON.stringify(await teamSeasonStats(q.get('sport'),q.get('league'),q.get('team'))));
     if(p==='/api/recent') return send(res,200,JSON.stringify(await teamRecent(q.get('sport'),q.get('league'),q.get('team'),q.get('name')||'')));
+    if(p==='/api/player-projections') return send(res,200,JSON.stringify(await projecoesJogadores(
+      q.get('sport'),q.get('league'),q.get('home'),q.get('away'),
+      (q.get('idsHome')||'').split(',').filter(Boolean),
+      (q.get('idsAway')||'').split(',').filter(Boolean))));
+    if(p==='/api/feedback'&&req.method==='POST'){
+      let corpo={};const partes=[];for await(const c of req)partes.push(c);
+      try{corpo=JSON.parse(Buffer.concat(partes).toString()||'{}');}catch(e){corpo={};}
+      const ip=(req.headers['x-forwarded-for']||'').split(',')[0].trim()||req.socket.remoteAddress;
+      await conta.pronto();
+      const r=await conta.registrarFeedback({...corpo,ip});
+      return send(res,r&&r.erro?400:200,JSON.stringify(r));
+    }
     if(p==='/api/standings') return send(res,200,JSON.stringify(await getStandings(q.get('sport'),q.get('league'))));
     if(p==='/api/team') return send(res,200,JSON.stringify(await getTeam(q.get('sport'),q.get('league'),q.get('id'),q.get('season'))));
     if(p==='/api/search') return send(res,200,JSON.stringify(await searchAll(q.get('q')||'')));

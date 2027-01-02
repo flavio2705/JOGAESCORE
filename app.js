@@ -921,7 +921,7 @@ function assinaturaDe(nova){
 function assinaturaDaAba(d){
   const m=d.match;
   if(S.matchTab==='aovivo')return 'aovivo|'+assinaturaDe(d);
-  if(S.matchTab==='analise'||S.matchTab==='confronto')
+  if(S.matchTab==='analise'||S.matchTab==='confronto'||S.matchTab==='jogadores')
     return S.matchTab+'|'+m.id+'|'+m.home.score+'x'+m.away.score+'|'+premium;
   if(S.matchTab==='escalacao')return 'esc|'+m.id+'|'+m.home.score+'x'+m.away.score+'|'
     +(d.rosters||[]).map(r=>r.roster.map(p=>[p.name,(p.stats||{}).totalGoals||0,
@@ -997,8 +997,8 @@ async function telaPartida(){
 function desenharPartida(){
   if(S.view!=='partida'||!partidaAtual)return; // nunca por cima de outra tela
   const d=partidaAtual,m=d.match;const vivo=m.state==='in',fim=m.state==='post';
-  if(!['aovivo','analise','escalacao','confronto','noticias'].includes(S.matchTab))S.matchTab='aovivo';
-  const tabs=[['aovivo','Ao vivo'],['analise','Análise'],['escalacao','Escalações'],['confronto','Confronto'],['noticias','Notícias']];
+  if(!['aovivo','analise','jogadores','escalacao','confronto','noticias'].includes(S.matchTab))S.matchTab='aovivo';
+  const tabs=[['aovivo','Ao vivo'],['analise','Análise'],['jogadores','Jogadores'],['escalacao','Escalações'],['confronto','Confronto'],['noticias','Notícias']];
   const ancora=capturarAncora();
   const appEl=$('#app');
   /* altura travada durante a troca: o documento nunca encolhe no meio,
@@ -1055,8 +1055,15 @@ function desenharPartida(){
     document.querySelectorAll('[data-mtab]').forEach(x=>{
       x.classList.toggle('ativo',x.dataset.mtab===S.matchTab);
       x.setAttribute('aria-selected',x.dataset.mtab===S.matchTab);});
-    assinaturaAba=assinaturaDaAba(d);
-    preencherAbaPartida(d);}); // só o conteúdo da aba muda: a tela não volta pra cima
+    /* partidaAtual, nunca o `d` de quando a tela desenhou: o tick ao vivo
+       troca partidaAtual a cada lance/placar, e clicar Confronto/Análise
+       com o placar velho gerava com chave velha — a guarda do .then
+       comparava com o placar novo, descartava o conteúdo e a aba ficava
+       no "Carregando" até atualizar a página ou trocar de aba e voltar
+       (aí pintava do cache). */
+    const atual=partidaAtual||d;
+    assinaturaAba=assinaturaDaAba(atual);
+    preencherAbaPartida(atual);}); // só o conteúdo da aba muda: a tela não volta pra cima
   const unidade=m.sport==='futebol'?'gols':'pontos';
   $('#objetivo-fixo').innerHTML=htmlObjetivos(d,unidade);ligarObjetivos(d);
   assinaturaAba=assinaturaDaAba(d);
@@ -1080,7 +1087,7 @@ function preencherAbaPartida(d,ancora){
   if(S.matchTab==='aovivo')c.innerHTML=htmlAoVivo(d)+bloco('destaques','Destaques da partida',htmlDestaques(d),{classe:'sem-cartao'})+htmlStats(d);
   else if(S.matchTab==='escalacao')c.innerHTML=htmlEscalacao(d)+htmlDesfalques(d);
   else if(S.matchTab==='noticias')c.innerHTML=htmlNoticias(d.news,m);
-  else if(S.matchTab==='confronto'||S.matchTab==='analise'){
+  else if(S.matchTab==='confronto'||S.matchTab==='analise'||S.matchTab==='jogadores'){
     const chave=S.matchTab+':'+m.id+':'+m.home.score+'x'+m.away.score+':'+premium;
     cacheCliente.abaHtml=cacheCliente.abaHtml||{};
     cacheCliente.abaGerando=cacheCliente.abaGerando||{};
@@ -1089,7 +1096,7 @@ function preencherAbaPartida(d,ancora){
        novo a cada clique (2 buscas de recentes + 2 de stats por vez):
        a geração em andamento é reaproveitada */
     if(!cacheCliente.abaHtml[chave]&&!cacheCliente.abaGerando[chave])
-      cacheCliente.abaGerando[chave]=(S.matchTab==='analise'?htmlAnalise(d):htmlConfronto(d))
+      cacheCliente.abaGerando[chave]=(S.matchTab==='analise'?htmlAnalise(d):S.matchTab==='jogadores'?htmlJogadores(d):htmlConfronto(d))
         .then(h=>{cacheCliente.abaHtml[chave]=h;return h;})
         .finally(()=>{delete cacheCliente.abaGerando[chave];});
     const gerar=cacheCliente.abaGerando[chave];
@@ -1100,14 +1107,30 @@ function preencherAbaPartida(d,ancora){
       const chaveAtual=S.matchTab+':'+(partidaAtual?partidaAtual.match.id:'')+':'
         +(partidaAtual?partidaAtual.match.home.score+'x'+partidaAtual.match.away.score:'')+':'+premium;
       if(S.view==='partida'&&el&&chaveAtual===chave){
-        if(el.innerHTML!==h){el.innerHTML=h;ligarJogadores(el,d);}
-        restaurar();}})
+        if(el.innerHTML!==h){el.innerHTML=h;ligarJogadores(el,d);ligarConfronto(el);}
+        restaurar();}
+      else if(S.view==='partida'&&el&&partidaAtual
+        &&String(partidaAtual.match.id)===String(m.id)
+        &&chave.split(':')[0]===S.matchTab){
+        /* placar/premium mudou durante a geração: descartar sem repintar
+           deixava o "Carregando" eterno (tick só repinta se a assinatura
+           mudar de novo). Gera/pinta com o dado atual — recentes/stats
+           já estão guardados, então entra na hora. */
+        assinaturaAba=assinaturaDaAba(partidaAtual);
+        preencherAbaPartida(partidaAtual);}})
       .catch(()=>{const el=$('#partida-conteudo');
-        if(S.view==='partida'&&el&&S.matchTab+':'+m.id===chave.split(':').slice(0,2).join(':')
+        const chaveAtual=S.matchTab+':'+(partidaAtual?partidaAtual.match.id:'')+':'
+          +(partidaAtual?partidaAtual.match.home.score+'x'+partidaAtual.match.away.score:'')+':'+premium;
+        if(S.view==='partida'&&el&&partidaAtual
+          &&String(partidaAtual.match.id)===String(m.id)
+          &&chave.split(':')[0]===S.matchTab&&chaveAtual!==chave){
+          assinaturaAba=assinaturaDaAba(partidaAtual);
+          preencherAbaPartida(partidaAtual);}
+        else if(S.view==='partida'&&el&&S.matchTab+':'+m.id===chave.split(':').slice(0,2).join(':')
           &&!cacheCliente.abaHtml[chave])
-          el.innerHTML=bloco('analise-basica',S.matchTab==='analise'?'Análise do confronto':'Confrontos diretos',
-            '<div class="vazio">'+(S.matchTab==='analise'?'Projeção indisponível neste jogo agora.':'Sem confronto direto recente.')+'</div>',{dentro:true,classe:'cartao-analise'});});}
-  ligarLances(c);ligarJogadores(c,d);
+          el.innerHTML=bloco('analise-basica',S.matchTab==='analise'?'Análise do confronto':S.matchTab==='jogadores'?'Projeção dos jogadores':'Confrontos diretos',
+            '<div class="vazio">'+(S.matchTab==='confronto'?'Sem confronto direto recente.':'Projeção indisponível neste jogo agora.')+'</div>',{dentro:true,classe:'cartao-analise'});});}
+  ligarLances(c);ligarJogadores(c,d);ligarConfronto(c);
   const bola=c.querySelector('.bola');
   if(bola){
     const alvo={x:Number(bola.dataset.bx),y:Number(bola.dataset.by)};
@@ -1121,7 +1144,7 @@ function preencherAbaPartida(d,ancora){
     }
     window._bolaPos=alvo;
   }
-  if(S.matchTab!=='confronto'&&S.matchTab!=='analise')requestAnimationFrame(restaurar);
+  if(!['confronto','analise','jogadores'].includes(S.matchTab))requestAnimationFrame(restaurar);
   else if(cacheCliente.abaHtml&&cacheCliente.abaHtml[S.matchTab+':'+m.id+':'+m.home.score+'x'+m.away.score+':'+premium])
     requestAnimationFrame(restaurar);
 }
@@ -1207,14 +1230,18 @@ function linhaForma(nome,rows){
 }
 async function htmlConfronto(d){
   const m=d.match;const [rh,ra]=await recentesDosDois(d);
+  /* tocar numa partida já passada abre direto aquela partida */
+  const abrir=r=>r.id&&r.casa?` data-partida-passada='${esc(JSON.stringify({
+      sport:m.sport,league:r.league||m.league,id:r.id,leagueName:m.leagueName,
+      leagueLogo:m.leagueLogo||'',state:'post',date:r.date,home:r.casa,away:r.fora}))}'`:'';
   const ultimas=(time,rows)=>`<div class="ultimas-cab">${escudoHtml(time.logo,time.name,time.abbr)}<b>${esc(time.name)}</b>
       <span class="forma">${rows.slice(-5).map(r=>`<i class="${r.result}">${r.result}</i>`).join('')}</span></div>`+
-    rows.slice(-10).reverse().map(r=>`<div class="ultima-linha">
+    rows.slice(-10).reverse().map(r=>`<${r.id&&r.casa?'button':'div'} class="ultima-linha${r.id&&r.casa?' clicavel':''}"${abrir(r)}>
       <i class="chip-resultado ${r.result}">${r.result}</i>
       <span class="ultima-data">${new Date(r.date).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit'})}</span>
       ${escudoHtml(r.oppLogo,r.opp,'')}
       <span class="ultima-opp">${esc(r.opp)} <small>${r.home?'em casa':'fora'}</small></span>
-      <b>${r.gf} × ${r.ga}</b></div>`).join('');
+      <b>${r.gf} × ${r.ga}</b>${r.id&&r.casa?'<span class="jogador-seta">›</span>':''}</${r.id&&r.casa?'button':'div'}>`).join('');
   const diretos=rh.filter(r=>r.oppId===String(m.away.id)||normNomeCli(r.opp)===normNomeCli(m.away.name));
   let resumo='';
   if(diretos.length){
@@ -1223,15 +1250,25 @@ async function htmlConfronto(d){
     resumo=`<div class="separador" style="text-transform:none;font-size:14px;color:var(--txt)">Últimos ${ult.length} confrontos: ${nomeTimeHtml(m.home,m.home.abbr||'')} ${vh}V · ${e}E · ${nomeTimeHtml(m.away,m.away.abbr||'')} ${va}V</div>`;
   }
   const h2h=diretos.length?resumo+diretos.slice(-8).reverse().map(r=>
-    `<div class="h2h-linha"><span>${new Date(r.date).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit'})}</span>
+    `<${r.id&&r.casa?'button':'div'} class="h2h-linha${r.id&&r.casa?' clicavel':''}"${abrir(r)}><span>${new Date(r.date).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit'})}</span>
      <span class="h2h-casa">${nomeTimeHtml(r.home?m.home:m.away)}</span>
      <b class="selo-placar">${r.home?r.gf+' × '+r.ga:r.ga+' × '+r.gf}</b>
-     <span>${nomeTimeHtml(r.home?m.away:m.home)}</span></div>`).join('')
+     <span>${nomeTimeHtml(r.home?m.away:m.home)}</span></${r.id&&r.casa?'button':'div'}>`).join('')
     :'<div class="vazio">Sem confronto direto recente.</div>';
   return bloco('ultimas10','Últimas 10 partidas',ultimas(m.home,rh)+ultimas(m.away,ra),{classe:'cartao-lista'})+
     bloco('h2h','Confrontos diretos',
       `<div class="confronto-liga">${logoLigaHtml(m.leagueLogo,m.leagueName||m.league)}</div>`+h2h,
       {classe:'cartao-lista'});
+}
+function ligarConfronto(raiz){
+  if(!raiz)return;
+  raiz.querySelectorAll('[data-partida-passada]').forEach(b=>b.onclick=()=>{
+    try{const j=JSON.parse(b.dataset.partidaPassada);
+      /* a própria partida aberta (confronto direto de hoje): só troca pra Ao vivo */
+      if(partidaAtual&&String(partidaAtual.match.id)===String(j.id)){
+        const aba=document.querySelector('[data-mtab=aovivo]');if(aba)aba.click();return;}
+      ir('partida',{match:j,matchTab:'aovivo'});}catch(e){}
+  });
 }
 const normNomeCli=s=>(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
 async function buscarTransmissao(d){
@@ -2048,6 +2085,167 @@ const cdfNormal=z=>{const t=1/(1+0.2316419*Math.abs(z));
   const p=d*t*(0.3193815+t*(-0.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));
   return z>0?1-p:p;};
 const pdfNormal=(x,mu,sigma)=>Math.exp(-((x-mu)**2)/(2*sigma*sigma))/(sigma*Math.sqrt(2*Math.PI));
+/* ---------- aba Jogadores: projeção individual (Premium) ----------
+   Todos os esportes: forma recente (últimos 5/10) + média da temporada
+   + minutos + confronto contra o adversário + mando, por jogador dos
+   dois times. Sem amostra na fonte, distribui o total típico do time
+   pela posição — nunca aba vazia quando há elenco. */
+const STATS_JOGADOR={
+  basquete:[['points','Pontos'],['totalRebounds','Rebotes'],['assists','Assistências'],
+    ['threePointFieldGoalsMade-threePointFieldGoalsAttempted','Bolas de 3'],['steals','Roubos'],['blocks','Tocos']],
+  futebol:[['totalGoals','Gols'],['goalAssists','Assistências'],['totalShots','Chutes'],
+    ['shotsOnTarget','Chutes no gol'],['foulsCommitted','Faltas'],['saves','Defesas']],
+  'futebol-americano':[['passingYards','Jardas de passe'],['passingTouchdowns','TDs de passe'],
+    ['rushingYards','Jardas corridas'],['rushingTouchdowns','TDs corridos'],['receptions','Recepções'],
+    ['receivingYards','Jardas recebidas'],['receivingTouchdowns','TDs recebidos'],
+    ['totalTackles','Tackles'],['sacks','Sacks'],['interceptions','Interceptações']],
+  hoquei:[['goals','Gols'],['assists','Assistências'],['shots','Chutes'],['saves','Defesas'],
+    ['plusMinus','+/-'],['penaltyMinutes','Min. de penalidade']],
+  beisebol:[['hits','Rebatidas'],['homeRuns','Home runs'],['runsBattedIn','Corridas impulsionadas'],
+    ['runs','Corridas'],['stolenBases','Bases roubadas'],['strikeouts','Strikeouts']],
+  handebol:[['goals','Gols'],['assists','Assistências'],['shotsTaken','Chutes'],['steals','Roubos'],
+    ['saves','Defesas'],['twoMinutePenalties','Exclusões de 2 min']],
+  rugby:[['tries','Tries'],['points','Pontos'],['conversions','Conversões'],['penalties','Penais'],
+    ['tackles','Tackles'],['carries','Carregadas']],
+  volei:[['totalPoints','Pontos'],['points','Pontos'],['attackPoints','Pontos de ataque'],
+    ['blockPoints','Bloqueios'],['servicePoints','Aces'],['aces','Aces'],['digs','Defesas']],
+  tenis:[['aces','Aces'],['doubleFaults','Duplas faltas'],['breakPointsConverted','Break points'],
+    ['winners','Winners'],['totalPointsWon','Pontos ganhos']],
+};
+const ATUAL_BOX={points:'PTS',totalRebounds:'REB',assists:'AST',
+  'threePointFieldGoalsMade-threePointFieldGoalsAttempted':'3PT',steals:'STL',blocks:'BLK',
+  turnovers:'TO',goals:'G',hits:'H',homeRuns:'HR',runsBattedIn:'RBI',runs:'R',stolenBases:'SB'};
+function atualDoJogador(d,teamId,playerId,chave){
+  if(d.match.state==='pre')return null;
+  const roster=(d.rosters||[]).find(r=>String(r.teamId)===String(teamId));
+  const p=roster&&(roster.roster||[]).find(x=>String(x.id)===String(playerId));
+  if(p&&p.stats&&p.stats[chave]!=null){
+    const v=parseFloat(String(p.stats[chave]).replace(',','.'));
+    if(!isNaN(v))return v;
+  }
+  const box=(d.players||[]).find(t=>String(t.teamId)===String(teamId));
+  for(const g of (box&&box.groups)||[]){
+    const nomes=g.names||[],rotulos=g.labels||[];
+    let idx=nomes.indexOf(chave);
+    if(idx<0&&ATUAL_BOX[chave])idx=Math.max(nomes.indexOf(ATUAL_BOX[chave]),rotulos.indexOf(ATUAL_BOX[chave]));
+    if(idx<0)continue;
+    const a=(g.athletes||[]).find(x=>String(x.id)===String(playerId));
+    if(a&&a.stats&&a.stats[idx]!=null){
+      const v=parseFloat(String(a.stats[idx]).split('-')[0].replace(',','.'));
+      if(!isNaN(v))return v;
+    }
+  }
+  return null;
+}
+function jogadoresDoTime(d,lado){
+  const m=d.match,team=lado==='casa'?m.home:m.away;
+  if(m.sport==='tenis')
+    return {team,provavel:false,jogadores:[{id:String(team.id),name:team.name,position:'',starter:true,headshot:''}]};
+  const roster=(porMandante(d,d.rosters||[]))[lado==='casa'?0:1];
+  let lista=roster?(roster.roster||[]).slice():[];
+  if(!lista.length){
+    const box=(porMandante(d,d.players||[]))[lado==='casa'?0:1];
+    const vistos=new Set();
+    for(const g of (box&&box.groups)||[])for(const a of g.athletes||[])
+      if(!vistos.has(a.id)){vistos.add(a.id);lista.push(a);}
+  }
+  lista.sort((a,b)=>(b.starter?1:0)-(a.starter?1:0));
+  return {team,provavel:!!(roster&&roster.provavel),
+    jogadores:lista.slice(0,m.sport==='futebol-americano'?14:12)};
+}
+/* sem amostra na fonte: total típico do time distribuído pela posição */
+function projecaoPorPosicao(sport,jogadores){
+  const total={futebol:1.4,basquete:112,'futebol-americano':23,hoquei:3.1,beisebol:4.5,
+    handebol:28,rugby:24,volei:72,tenis:12}[sport]||10;
+  const rotulo={futebol:'Gols',basquete:'Pontos','futebol-americano':'Pontos',hoquei:'Gols',
+    beisebol:'Corridas',handebol:'Gols',rugby:'Pontos',volei:'Pontos',tenis:'Games'}[sport]||'Pontos';
+  const peso=p=>{
+    const pos=(p.position||'')+' '+(p.grupo||'');
+    if(/goleiro|líbero|libero/i.test(pos))return .15;
+    if(/centroavante|atacante|ponta|oposto|quarterback|armador|ala|pivô|central|levantador/i.test(pos))return 1.6;
+    if(/meia|volante|lateral|defensor|zagueiro/i.test(pos))return .8;
+    return 1;};
+  const soma=jogadores.reduce((a,p)=>a+peso(p)*(p.starter?1:.45),0)||1;
+  const mapa={};
+  for(const p of jogadores)
+    mapa[p.id]={jogos:0,fonte:'posição',minutos:null,
+      stats:{_principal:{temporada:null,ult5:null,
+        proj:+(total*peso(p)*(p.starter?1:.45)/soma).toFixed(2),rotulo}}};
+  return mapa;
+}
+async function htmlJogadores(d){
+  const m=d.match;
+  const lados=[jogadoresDoTime(d,'casa'),jogadoresDoTime(d,'fora')];
+  const cabecalho=`<div class="proj-colunas"><span>${nomeTimeHtml(m.home,m.home.abbr||m.home.name)}</span><span>projeção por jogador</span><span>${nomeTimeHtml(m.away,m.away.abbr||m.away.name)}</span></div>`;
+  if(!lados[0].jogadores.length&&!lados[1].jogadores.length)
+    return bloco('jogadores','Projeção dos jogadores',
+      '<div class="vazio">Elenco ainda não publicado pra este jogo. Assim que sair a escalação, a projeção por jogador aparece aqui.</div>',
+      {dentro:true,classe:'cartao-analise'});
+  if(!premium){
+    const amostra=lados.flatMap(l=>l.jogadores.slice(0,3));
+    return bloco('jogadores','Projeção dos jogadores',cabecalho+
+      `<div class="bloqueio-borrado">
+       <div class="borrado" aria-hidden="true">${amostra.map(p=>
+         `<div class="borrado-linha"><span>${esc(p.name)}</span><span>•••</span></div>`).join('')}</div>
+       <div class="bloqueio-centro"><span class="cadeado-circulo">${ICO.cadeado}</span>
+       <b>Projeção por jogador no Premium</b>
+       <p>Pontos, gols, rebotes, chutes e mais — jogador por jogador dos dois times, pela forma recente, média da temporada, minutos e confronto.</p>
+       ${contaAtual
+         ?'<button class="btn-liberar" onclick="document.querySelector(\'#btn-premium\').click()">Liberar no Premium</button>'
+         :'<button class="btn-liberar" onclick="document.querySelector(\'#btn-conta\').click()">Criar conta e ganhar 7 dias grátis</button>'}
+       </div></div>`,{dentro:true,classe:'cartao-analise'});
+  }
+  const idBusca=(l,p)=>((m.sport==='handebol'||m.sport==='volei')&&l.provavel?'s':'')+p.id;
+  const qs=new URLSearchParams({sport:m.sport,league:m.league,home:m.home.id,away:m.away.id,
+    idsHome:lados[0].jogadores.map(p=>idBusca(lados[0],p)).join(','),
+    idsAway:lados[1].jogadores.map(p=>idBusca(lados[1],p)).join(',')});
+  const dados=await api('/api/player-projections?'+qs.toString(),15000)
+    .catch(()=>({casa:{},fora:{}}));
+  const defs=STATS_JOGADOR[m.sport]||[];
+  const cartao=(l,p,proj)=>{
+    const stats=proj?(proj.stats||{}):{};
+    let linhas=defs.filter(([chave])=>stats[chave]&&stats[chave].proj>0).slice(0,4)
+      .map(([chave,rotulo])=>({chave,rotulo,...stats[chave]}));
+    if(!linhas.length&&stats._principal)
+      linhas=[{chave:'_principal',rotulo:stats._principal.rotulo,...stats._principal}];
+    if(!linhas.length){
+      const extras=Object.entries(stats).filter(([,v])=>v&&v.proj>0)
+        .sort((a,b)=>b[1].proj-a[1].proj).slice(0,4);
+      linhas=extras.map(([chave,v])=>({chave,
+        rotulo:chave.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase()),...v}));
+    }
+    const chips=linhas.map(l2=>{
+      const atual=atualDoJogador(d,l.team.id,p.id,l2.chave);
+      const bateu=atual!=null&&atual>=l2.proj;
+      return `<span class="jog-chip ${bateu?'bateu':''}"><small>${esc(l2.rotulo)}</small>
+        <b>${fmt1(l2.proj)}</b>${atual!=null?`<i>agora ${fmt1(atual)}${bateu?' ✓':''}</i>`:''}</span>`;}).join('');
+    const meta=[p.position||'',
+      proj&&proj.minutos?fmt1(proj.minutos.proj)+' min projetados':'',
+      proj&&proj.jogos?proj.jogos+' jogos na amostra':''].filter(Boolean).join(' · ');
+    return `<div class="jog-proj">
+      <button class="jog-proj-cab" data-jogador="${esc(p.name)}"
+        data-ctx='${esc(JSON.stringify({id:p.id,team:l.team.name,position:p.position||'',number:p.jersey||''}))}'>
+        ${fotoJogador(p)}<span class="jog-proj-nome"><b>${esc(p.name)}</b>
+        <small>${esc(meta)}</small></span>${p.starter?'<span class="jog-titular">titular</span>':''}</button>
+      <div class="jog-chips">${chips||'<span class="jog-sem">sem amostra na fonte ainda</span>'}</div>
+    </div>`;
+  };
+  const secao=(l,dadosLado)=>{
+    const reserva=projecaoPorPosicao(m.sport,l.jogadores);
+    const ordenados=[...l.jogadores].sort((a,b)=>{
+      const pa=(dadosLado[a.id]||reserva[a.id]||{}).stats||{};
+      const pb=(dadosLado[b.id]||reserva[b.id]||{}).stats||{};
+      const va=Math.max(0,...Object.values(pa).map(v=>v.proj||0));
+      const vb=Math.max(0,...Object.values(pb).map(v=>v.proj||0));
+      return (b.starter?1:0)-(a.starter?1:0)||vb-va;});
+    return `<div class="ultimas-cab">${escudoHtml(l.team.logo,l.team.name,l.team.abbr)}<b>${esc(l.team.name)}</b></div>`+
+      ordenados.map(p=>cartao(l,p,dadosLado[p.id]||reserva[p.id])).join('');
+  };
+  return bloco('jogadores','Projeção dos jogadores',cabecalho+
+    secao(lados[0],dados.casa||{})+secao(lados[1],dados.fora||{})+
+    `<p class="metodologia">Projeção cruzando forma recente (últimos 5 e 10 jogos), média da temporada, minutos, confronto contra o adversário e mando. Sem amostra na fonte, distribui pela posição. Leitura dos números pra acompanhar o jogo — não é garantia de resultado.</p>`,
+    {dentro:true,classe:'cartao-analise'});
+}
 async function htmlAnalise(d){
   const m=d.match;
   const mod=MODELO_ESPORTE[m.sport]||MODELO_ESPORTE.futebol;
@@ -2436,6 +2634,51 @@ async function buscarValorElenco(nome){
     if(!el||el.dataset.nome!==nome)return;
   }
 }
+
+
+/* ---------- feedback (botão no final da página) ---------- */
+function abrirFeedback(){
+  abrirModal(`<button class="fechar" data-fechar aria-label="Fechar">✕</button>
+    <h2 style="text-align:center">💬 Feedback</h2>
+    <p style="text-align:center;color:var(--mut)">Achou um erro ou bug, quer elogiar ou precisa de ajuda? Conta pra gente.</p>
+    <div class="form-conta">
+      <div class="segmentado feedback-tipos" id="fb-tipo">
+        <button type="button" data-valor="erro">Erro</button>
+        <button type="button" data-valor="bug" class="ativo">Bug</button>
+        <button type="button" data-valor="elogio">Elogio</button>
+        <button type="button" data-valor="ajuda">Ajuda</button>
+      </div>
+      <textarea id="fb-mensagem" rows="4" maxlength="2000" placeholder="Escreve aqui…"></textarea>
+      <input id="fb-contato" type="text" maxlength="120" placeholder="Contato pra resposta (opcional)">
+      <button class="btn-premium-cta" id="fb-enviar">Enviar feedback</button>
+      <p class="premium-rodape" id="fb-status"></p>
+    </div>`);
+  let tipo='bug';
+  document.querySelectorAll('#fb-tipo button').forEach(b=>b.onclick=()=>{
+    tipo=b.dataset.valor;
+    document.querySelectorAll('#fb-tipo button').forEach(x=>x.classList.toggle('ativo',x===b));});
+  $('#fb-enviar').onclick=async()=>{
+    const mensagem=$('#fb-mensagem').value.trim();
+    const status=$('#fb-status');
+    if(mensagem.length<3){status.textContent='Escreve a mensagem pra gente.';return;}
+    const btn=$('#fb-enviar');btn.disabled=true;btn.textContent='Enviando…';
+    try{
+      const r=await fetch('/api/feedback',{method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({tipo,mensagem,contato:$('#fb-contato').value.trim(),
+          pagina:S.view+(S.match?':'+S.match.sport+'/'+S.match.id:'')+':'+(S.matchTab||S.aba),
+          deviceId:deviceId()})});
+      const j=await r.json().catch(()=>({}));
+      if(!r.ok||j.erro)throw new Error(j.erro||'Falhou o envio.');
+      fecharModal();toast('Feedback enviado, valeu! 💬');
+    }catch(e){
+      btn.disabled=false;btn.textContent='Enviar feedback';
+      status.textContent=e.message||'Não consegui enviar. Tenta de novo.';
+    }
+  };
+}
+const btnFeedback=document.getElementById('btn-feedback');
+if(btnFeedback)btnFeedback.addEventListener('click',abrirFeedback);
 
 /* ---------- render principal + relógio de 1s ---------- */
 function render(manterScroll=true){

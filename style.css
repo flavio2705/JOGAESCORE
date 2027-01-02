@@ -1358,3 +1358,29 @@ table.tabela td.time button{text-align:left}
   .pa-bola,.pa-gol,.pa-brilhos{display:none}
   .pa-coroa{animation:none;opacity:1;transform:none}
 }
+
+/* confronto clicável: partida passada abre direto */
+button.ultima-linha,button.h2h-linha{width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-bottom:1px solid var(--linha)}
+.ultima-linha.clicavel:active,.h2h-linha.clicavel:active{background:var(--card2)}
+/* aba Jogadores: projeção individual */
+.jog-proj{padding:10px 14px;border-bottom:1px solid var(--linha)}
+.jog-proj-cab{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:0}
+.jog-proj-cab img,.jog-proj-cab .sem-foto{width:38px;height:38px;border-radius:50%;object-fit:cover;background:var(--card2);flex:none}
+.jog-proj-cab .sem-foto{display:grid;place-items:center;font-weight:800;color:var(--mut);font-size:12px}
+.jog-proj-nome{flex:1;min-width:0}
+.jog-proj-nome b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jog-proj-nome small{color:var(--mut);font-size:12px;font-weight:600}
+.jog-titular{color:var(--verde);font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;flex:none}
+.jog-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.jog-chip{background:var(--card2);border-radius:10px;padding:6px 9px;display:flex;align-items:baseline;gap:6px}
+.jog-chip small{color:var(--mut);font-size:11px;font-weight:700}
+.jog-chip b{font-family:Archivo,system-ui,sans-serif;font-size:15px;font-variant-numeric:tabular-nums}
+.jog-chip i{color:var(--mut);font-style:normal;font-size:11px;font-weight:600}
+.jog-chip.bateu b,.jog-chip.bateu i{color:var(--verde)}
+.jog-sem{color:var(--mut);font-size:12px;font-weight:600}
+/* feedback no final da página */
+#rodape{max-width:760px;margin:0 auto;padding:8px 14px 34px;display:flex;flex-direction:column;align-items:center;gap:8px}
+#btn-feedback{background:var(--card);border:1px solid var(--linha);color:var(--txt);font-weight:700;border-radius:999px;padding:12px 20px;width:100%}
+#rodape small{color:var(--mut);font-size:12px}
+.feedback-tipos{margin-top:0}
+.form-conta textarea{background:var(--card2);color:var(--txt);border:1px solid var(--linha);border-radius:12px;padding:13px;font:inherit;font-size:16px;width:100%;box-sizing:border-box;resize:vertical}
